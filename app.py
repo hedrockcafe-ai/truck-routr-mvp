@@ -1,0 +1,538 @@
+import streamlit as st
+from datetime import datetime, timedelta
+import urllib.parse
+import uuid
+
+# ==========================================
+# 初期設定・ページ構成
+# ==========================================
+st.set_page_config(
+    page_title="大型車・トレーラー安全ルート共有（スマホ完結版）",
+    page_icon="🚛",
+    layout="centered"
+)
+
+REGIONS = ["すべて", "北海道", "東北", "関東", "中部", "近畿", "中国", "四国", "九州・沖縄"]
+SEASONS = ["すべて", "通年", "春", "夏", "秋", "冬"]
+
+# カスタムCSS（スマホ完結UI・右上PC操作ボックス・色分けバッジ）
+st.markdown("""
+<style>
+.safety-banner {
+    background-color: #d9534f;
+    color: white;
+    padding: 10px;
+    border-radius: 6px;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.mobile-badge {
+    background-color: #1b5e20;
+    color: white;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: bold;
+    display: inline-block;
+    margin-bottom: 6px;
+}
+.pc-top-right-box {
+    background-color: #f4f6f9;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #475569;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11px;
+    color: #334155;
+    line-height: 1.45;
+}
+.pc-top-right-title {
+    font-weight: bold;
+    color: #0f172a;
+    margin-bottom: 3px;
+    font-size: 12px;
+}
+.tag-badge {
+    background-color: #e8eef5;
+    color: #2c4c6e;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    margin-right: 5px;
+    display: inline-block;
+    margin-bottom: 4px;
+    font-weight: bold;
+}
+.status-posted {
+    background-color: #1d6fa5;
+    color: white;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    display: inline-block;
+    margin-bottom: 6px;
+}
+.status-wanted {
+    background-color: #e67e22;
+    color: white;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    display: inline-block;
+    margin-bottom: 6px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ==========================================
+# 擬似データベース初期化
+# ==========================================
+if "db_initialized" not in st.session_state:
+    st.session_state.db_initialized = True
+    st.session_state.current_user = None
+    st.session_state.consents = []
+    st.session_state.moderation_logs = []
+    
+    st.session_state.routes = [
+        {
+            "id": "rt_001",
+            "post_status": "posted",
+            "region": "関東",
+            "season": "通年",
+            "title": "大井ふ頭〜横浜町田IC（低架下回避・トレーラー推奨）",
+            "origin": "東京港 大井ふ頭",
+            "destination": "東名 横浜町田IC",
+            "allowed_vehicles": ["大型トラック", "トレーラー", "中型"],
+            "tags": ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上"],
+            "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
+            "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。〇〇交差点の左折は第2車線から大きく回ること。",
+            "waypoints": [
+                {"point": "35.5450,139.6850", "memo": "大師JCT付近通過"},
+                {"point": "35.4920,139.5820", "memo": "保土ヶ谷バイパス合流"}
+            ],
+            "author_name": "千葉の4軸乗り",
+            "is_active": True,
+            "moderation_status": "approved",
+            "created_at": "2026-12-10 14:00"
+        },
+        {
+            "id": "rt_002",
+            "post_status": "wanted",
+            "region": "中部",
+            "season": "冬",
+            "title": "【情報募集】中央道・関越〜長野方面の冬場チェーン着脱＆迂回ルート",
+            "origin": "八王子IC付近",
+            "destination": "長野IC付近",
+            "allowed_vehicles": ["大型トラック", "トレーラー"],
+            "tags": ["冬期注意", "待機場所あり"],
+            "time_cond": "12月〜3月の降雪・凍結時",
+            "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や、坂道で詰まりにくい迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
+            "waypoints": [],
+            "author_name": "リクエスト枠",
+            "is_active": True,
+            "moderation_status": "approved",
+            "created_at": "2026-12-15 09:30"
+        }
+    ]
+    
+    st.session_state.alerts = [
+        {
+            "id": "al_001",
+            "type": "💥 事故",
+            "location": "国道357号 西行き 辰巳付近",
+            "description": "大型車同士の接触事故で左2車線規制。通過に40分以上ロス。",
+            "expires_at": datetime.now() + timedelta(hours=2),
+            "reporter": "湾岸の海コン乗り"
+        }
+    ]
+
+# ==========================================
+# コアロジック関数
+# ==========================================
+def generate_google_maps_url(origin_text, dest_text, waypoints):
+    """自由入力の地名・住所または緯度経度をGoogleマップナビURLへ変換"""
+    base_url = "https://www.google.com/maps/dir/?api=1"
+    params = {
+        "origin": origin_text.strip(),
+        "destination": dest_text.strip(),
+        "travelmode": "driving"
+    }
+    if waypoints:
+        wp_str = "|".join([wp["point"].strip() for wp in waypoints if wp["point"].strip()])
+        if wp_str:
+            params["waypoints"] = wp_str
+        
+    return f"{base_url}&{urllib.parse.urlencode(params)}"
+
+def get_active_alerts():
+    now = datetime.now()
+    return [a for a in st.session_state.alerts if a["expires_at"] > now]
+
+# ==========================================
+# ヘッダー（左：スマホ完結メイン案内／右上：PCでの操作案内）
+# ==========================================
+col_left, col_right = st.columns([3, 2])
+
+with col_left:
+    st.markdown('<span class="mobile-badge">📱 すべてスマホ1台で完結</span>', unsafe_allow_html=True)
+    st.markdown("### 🚛 大型車・トレーラー安全ルート共有")
+    st.caption("スマホのGoogleマップ長押し→緯度経度コピペ→案内起動まで完結")
+
+with col_right:
+    st.markdown("""
+    <div class="pc-top-right-box">
+        <div class="pc-top-right-title">💻 PCでの操作（右上配置）</div>
+        ・Googleマップ上を右クリック（Macは2本指）で座標コピー<br>
+        ・登録/検索はスマホと同じ画面で操作可能<br>
+        ・実走行のナビ案内はスマホのGoogleマップ推奨
+    </div>
+    """, unsafe_allow_html=True)
+
+# ==========================================
+# 常時表示：安全運転警告バナー
+# ==========================================
+st.markdown(
+    '<div class="safety-banner">⚠️ 運転中の画面操作・注視は法律で禁止されています。<br>必ず安全な場所に停車してから操作してください。</div>',
+    unsafe_allow_html=True
+)
+
+# ==========================================
+# 画面1：ログイン・新規登録・規約同意画面（スマホ完結）
+# ==========================================
+if st.session_state.current_user is None:
+    st.subheader("スマホでログイン・利用開始")
+    
+    with st.form("login_form"):
+        st.markdown("**1. ドライバー情報入力**")
+        email = st.text_input("メールアドレス", placeholder="driver@example.com")
+        invite_code = st.text_input("招待コード（仲間内パス）", type="password", placeholder="例: TRUCK2026")
+        display_name = st.text_input("ニックネーム（画面表示名）", placeholder="例: 千葉の4軸乗り")
+        vehicle_type = st.selectbox("主な乗務車種", ["トレーラー", "大型トラック", "中型"])
+        
+        st.markdown("**2. 利用規約・安全免責への同意（必須）**")
+        with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=True):
+            st.markdown("""
+            - **運転中の操作厳禁**: 走行中の操作・注視は絶対に行わないでください。
+            - **最終確認責任**: 高さ・幅・重量制限（車両制限令）および最新の通行止め規制は、必ず現地の標識・誘導員に従い運転者自身の責任で確認してください。
+            - **免責事項**: 本アプリのルート情報利用による接触・立ち往生・遅延等の損害について、運営者および投稿者は責任を負いません。
+            """)
+        
+        agreed = st.checkbox("上記の利用規約・プライバシーポリシー・安全運転免責事項（v1.0）に同意します")
+        submitted = st.form_submit_button("同意してスマホで開始する", use_container_width=True)
+        
+        if submitted:
+            if not email or not display_name:
+                st.error("メールアドレスとニックネームを入力してください。")
+            elif invite_code != "TRUCK2026":
+                st.error("招待コードが正しくありません。（デモ用コード: TRUCK2026）")
+            elif not agreed:
+                st.error("利用には規約および安全免責事項への同意が必須です。")
+            else:
+                user_id = str(uuid.uuid4())
+                role = "admin" if "管理" in display_name else "trusted"
+                st.session_state.current_user = {
+                    "id": user_id,
+                    "email": email,
+                    "display_name": display_name,
+                    "vehicle_type": vehicle_type,
+                    "role": role
+                }
+                st.session_state.consents.append({
+                    "user_id": user_id,
+                    "version": "v1.0",
+                    "consented_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                })
+                st.rerun()
+
+# ==========================================
+# ログイン後のメイン画面
+# ==========================================
+else:
+    user = st.session_state.current_user
+    
+    active_alerts = get_active_alerts()
+    if active_alerts:
+        latest = active_alerts[-1]
+        rem_mins = int((latest["expires_at"] - datetime.now()).total_seconds() / 60)
+        st.warning(f"**【最新規制速報】{latest['type']} {latest['location']}** ：{latest['description']}（あと約{rem_mins}分有効）")
+
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+        "🔍 ルート検索",
+        "➕ ルート登録",
+        "🚨 渋滞・規制報告",
+        "📱 使い方",
+        "⚙️ マイページ・管理"
+    ])
+
+    # ------------------------------------------
+    # 画面2：ルート検索
+    # ------------------------------------------
+    with tab1:
+        st.subheader("安全推奨ルートの検索（スマホ完結）")
+        st.markdown(
+            '<span class="status-posted">🔵 投稿済みルート</span> ：登録済みでGoogleマップ案内可能　'
+            '<span class="status-wanted">🟠 投稿したいルート</span> ：未登録・情報募集中の枠',
+            unsafe_allow_html=True
+        )
+        
+        filter_region = st.selectbox("日本の地域別", REGIONS, index=0)
+        filter_season = st.selectbox("季節別", SEASONS, index=0)
+        origin_query = st.text_input("出発地（自由入力・空欄可）", placeholder="例: 大井ふ頭、八王子IC")
+        dest_query = st.text_input("目的地（自由入力・空欄可）", placeholder="例: 横浜町田IC、長野IC")
+            
+        filter_status = st.radio(
+            "投稿ステータス",
+            ["すべて", "投稿済み", "投稿したい"],
+            horizontal=True
+        )
+        filter_vehicle = st.selectbox(
+            "車種絞り込み",
+            ["すべて", "トレーラー", "大型トラック", "中型"],
+            index=0
+        )
+        
+        matched_routes = []
+        for r in st.session_state.routes:
+            if not r["is_active"]:
+                continue
+            reg_match = (filter_region == "すべて" or r.get("region") == filter_region)
+            sea_match = (filter_season == "すべて" or r.get("season") == filter_season)
+            orig_match = (origin_query.strip() in r["origin"]) if origin_query.strip() else True
+            dest_match = (dest_query.strip() in r["destination"]) if dest_query.strip() else True
+            vehicle_match = (filter_vehicle == "すべて" or filter_vehicle in r["allowed_vehicles"])
+            
+            current_st_label = "投稿済み" if r.get("post_status", "posted") == "posted" else "投稿したい"
+            st_match = (filter_status == "すべて" or filter_status == current_st_label)
+            
+            if reg_match and sea_match and orig_match and dest_match and vehicle_match and st_match:
+                matched_routes.append(r)
+                    
+        st.markdown(f"**検索結果：{len(matched_routes)}件**")
+        
+        if not matched_routes:
+            st.info("条件に一致するルートが見つかりませんでした。地域・季節・キーワードを緩めるか、「➕ ルート登録」から新しく追加してください。")
+        
+        for r in matched_routes:
+            is_posted = r.get("post_status", "posted") == "posted"
+            with st.container(border=True):
+                if is_posted:
+                    st.markdown('<span class="status-posted">🔵 投稿済みルート</span>', unsafe_allow_html=True)
+                else:
+                    st.markdown('<span class="status-wanted">🟠 投稿したいルート（情報募集中）</span>', unsafe_allow_html=True)
+                    
+                st.markdown(f"#### 🛣️ {r['title']}")
+                st.markdown(f"**地域:** `{r.get('region', '未設定')}` ｜ **季節:** `{r.get('season', '通年')}`")
+                st.markdown(f"**区間:** `{r['origin']}` → `{r['destination']}`")
+                
+                tags_html = "".join([f'<span class="tag-badge">{t}</span>' for t in r["tags"]])
+                st.markdown(tags_html, unsafe_allow_html=True)
+                
+                st.caption(f"適合車種: {', '.join(r['allowed_vehicles'])} ｜ 投稿/作成: {r['author_name']} ({r['created_at']})")
+                st.markdown(f"**⏰ 時間・天候条件:** {r['time_cond']}")
+                st.info(f"**📝 現場メモ:**\n{r['memo']}")
+                
+                if is_posted and (r["origin"].strip() and r["destination"].strip()):
+                    gmap_url = generate_google_maps_url(
+                        r["origin"],
+                        r["destination"],
+                        r["waypoints"]
+                    )
+                    st.link_button(
+                        f"🗺️ Googleマップで案内開始（経由地 {len(r['waypoints'])}箇所セット済）",
+                        url=gmap_url,
+                        type="primary",
+                        use_container_width=True
+                    )
+                else:
+                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。知見がある場合は「➕ ルート登録」タブから本登録してください。")
+                
+                with st.expander("🚨 このルートの誤情報・通行不可を通報する"):
+                    report_reason = st.text_input("理由（例：工事で高さ制限ができた、大型進入禁止になった）", key=f"rep_{r['id']}")
+                    if st.button("運営に報告する", key=f"btn_rep_{r['id']}"):
+                        st.session_state.moderation_logs.append({
+                            "target_id": r["id"],
+                            "target_title": r["title"],
+                            "actor": user["display_name"],
+                            "action": "通報(report)",
+                            "reason": report_reason,
+                            "time": datetime.now().strftime("%Y-%m-%d %H:%M")
+                        })
+                        st.success("通報を受け付けました。管理者が確認し必要に応じて非公開化します。")
+
+    # ------------------------------------------
+    # 画面3：推奨ルート登録（スマホのGoogleマップPIN緯度経度コピペ対応）
+    # ------------------------------------------
+    with tab2:
+        st.subheader("ルートを登録・リクエスト（スマホ完結）")
+        st.caption("スマホのGoogleマップで通らせたい道路・交差点を長押し→緯度経度をコピーして貼り付けます。")
+        with st.form("add_route_form"):
+            post_mode = st.radio(
+                "登録区分（検索画面での色分けに反映）",
+                ["投稿済み（青：推奨ルートとして公開）", "投稿したい（オレンジ：未登録・情報募集枠）"],
+                horizontal=True
+            )
+            
+            r_region = st.selectbox("日本の地域別", REGIONS[1:], index=2)
+            r_season = st.selectbox("季節別", SEASONS[1:], index=0)
+            r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）")
+            r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース")
+            r_dest = st.text_input("目的地（住所・施設名・IC名）", placeholder="例: 東京都八王子市 八王子IC")
+                
+            r_vehicles = st.multiselect("通行可能な適合車種", ["トレーラー", "大型トラック", "中型"], default=["大型トラック", "トレーラー"])
+            r_tags = st.multiselect("道路特徴タグ", ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
+            r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
+            
+            st.markdown("**経由地（スマホのGoogleマップでPINを立ててコピーした緯度,経度を貼り付け）**")
+            wp1 = st.text_input("経由地1（通過順1番目・緯度,経度）", placeholder="例: 35.5450,139.6850")
+            wp2 = st.text_input("経由地2（通過順2番目・必要な場合のみ）", placeholder="例: 35.4920,139.5820")
+            
+            r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：〇〇交差点の左折は縁石に乗り上げやすいので大回り推奨。")
+            
+            if st.form_submit_button("検索一覧に反映する", use_container_width=True):
+                if not r_title or not r_memo or not r_vehicles:
+                    st.error("ルート名、適合車種、現場メモは必須です。")
+                else:
+                    status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
+                    waypoints_list = []
+                    if wp1.strip():
+                        waypoints_list.append({"point": wp1.strip(), "memo": "指定経由地1"})
+                    if wp2.strip():
+                        waypoints_list.append({"point": wp2.strip(), "memo": "指定経由地2"})
+                        
+                    st.session_state.routes.append({
+                        "id": f"rt_{str(uuid.uuid4())[:6]}",
+                        "post_status": status_code,
+                        "region": r_region,
+                        "season": r_season,
+                        "title": r_title,
+                        "origin": r_orig.strip() if r_orig.strip() else "未指定",
+                        "destination": r_dest.strip() if r_dest.strip() else "未指定",
+                        "allowed_vehicles": r_vehicles,
+                        "tags": r_tags,
+                        "time_cond": r_time,
+                        "memo": r_memo,
+                        "waypoints": waypoints_list,
+                        "author_name": user["display_name"],
+                        "is_active": True,
+                        "moderation_status": "approved",
+                        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
+                    })
+                    st.success("登録しました！「🔍 ルート検索」タブで色分け表示を確認できます。")
+
+    # ------------------------------------------
+    # 画面4：渋滞・通行止め報告
+    # ------------------------------------------
+    with tab3:
+        st.subheader("現場の渋滞・通行止めを報告（スマホ完結）")
+        with st.form("alert_form"):
+            a_type = st.radio("種別", ["🚗 渋滞", "⛔ 通行止め", "💥 事故", "🚧 車線規制", "❄️ 路面・天候注意"], horizontal=True)
+            a_loc = st.text_input("発生場所", placeholder="例：東名下り 厚木IC手前 2km付近")
+            a_desc = st.text_area("状況メモ", placeholder="例：大型車の故障で左車線規制中。通過に20分程度かかります。")
+            expire_hours = st.selectbox("自動消去までの有効期限", [1, 2, 3, 6, 12], index=2, format_func=lambda x: f"{x}時間後に自動で非表示にする")
+            
+            if st.form_submit_button("🚨 仲間にアラートを共有する", use_container_width=True):
+                if not a_loc or not a_desc:
+                    st.error("発生場所と状況メモを入力してください。")
+                else:
+                    st.session_state.alerts.append({
+                        "id": f"al_{str(uuid.uuid4())[:6]}",
+                        "type": a_type,
+                        "location": a_loc,
+                        "description": a_desc,
+                        "expires_at": datetime.now() + timedelta(hours=expire_hours),
+                        "reporter": user["display_name"]
+                    })
+                    st.success("アラートを投稿しました！（有効期限が過ぎると自動的に一覧から消去されます）")
+                    st.rerun()
+                    
+        st.divider()
+        st.subheader("現在有効なアラート一覧")
+        for a in reversed(get_active_alerts()):
+            rem_mins = int((a["expires_at"] - datetime.now()).total_seconds() / 60)
+            with st.container(border=True):
+                st.markdown(f"**{a['type']} ｜ {a['location']}** （残り約 {rem_mins} 分で自動消去）")
+                st.write(a["description"])
+                st.caption(f"報告者: {a['reporter']}")
+
+    # ------------------------------------------
+    # 画面4.5：使い方（スマホ完結手順メイン）
+    # ------------------------------------------
+    with tab4:
+        st.subheader("📱 スマホだけで完結する使い方")
+        st.markdown("""
+        ### 1. スマホのGoogleマップから「経由地（緯度,経度）」を取る手順
+        1. スマホの**Googleマップ**を開き、通らせたい道路や交差点を**長押し**して赤いピンを立てます。
+        2. 画面下に表示されるメニュー（または地点名）を引き上げます。
+        3. `35.5450..., 139.6850...` のような緯度・経度の数字をタップしてコピーします。
+        ※建物や駐車場ではなく、**実際に走らせたい道路・車線の上**にピンを立てるのがコツです。
+
+        ### 2. スマホでこのアプリに登録し、Googleマップへ送る流れ
+        1. **「➕ ルート登録」**タブを開き、地域・季節・ルート名・出発地・目的地を入力します。
+        2. コピーした緯度・経度を**「経由地1」**（2つ目があれば**「経由地2」**）に通過順で貼り付け、現場メモを書いて公開します。
+        3. **「🔍 ルート検索」**タブで目的のルートを探し、青い**「Googleマップで案内開始」**を押すと、経由地つきのルートがGoogleマップで開きます。
+
+        ### 3. 検索画面の色分けの見方
+        * **🔵 投稿済みルート（青）**：すでに登録されたルート。そのまま「Googleマップで案内開始」を押せます。
+        * **🟠 投稿したいルート（オレンジ）**：まだ未登録で情報を募集している枠。詳しいルートを知っている場合は「➕ ルート登録」から投稿できます。
+
+        ### 4. 安全に関する大切なお願い
+        * **運転中の操作は厳禁**です。必ず安全な場所に停車してから操作してください。
+        * 車両制限令（高さ・幅・重量・最小回転半径）や現地の交通規制は、必ず現地の標識・誘導員に従い運転者ご自身の責任で確認してください。
+        """)
+
+    # ------------------------------------------
+    # 画面5：マイページ・管理画面
+    # ------------------------------------------
+    with tab5:
+        st.subheader("マイページ・アカウント管理")
+        st.write(f"**ドライバー名:** {user['display_name']} （主乗務: {user['vehicle_type']} / 権限: `{user['role']}`）")
+        st.caption("※規約同意記録: 利用規約・免責事項 v1.0 同意済")
+        
+        if st.button("ログアウト"):
+            st.session_state.current_user = None
+            st.rerun()
+            
+        with st.expander("⚠️ アカウント削除・退会（個人情報消去申請）"):
+            st.warning("退会を実行すると、あなたの登録メールアドレスおよび個人情報は即座に消去されます。")
+            if st.button("アカウントを完全に削除する", type="primary"):
+                st.session_state.current_user = None
+                st.success("アカウント情報を削除しました。")
+                st.rerun()
+
+        st.divider()
+        st.subheader("🛡️ 管理者メニュー（UGC・安全管理）")
+        st.markdown("**登録ルート一覧の公開ステータス管理**")
+        for r in st.session_state.routes:
+            col_a, col_b = st.columns([3, 1])
+            with col_a:
+                status_label = "🟢 公開中" if r["is_active"] else "🔴 非公開(停止中)"
+                st.write(f"{status_label} ： {r['title']}（投稿: {r['author_name']}）")
+            with col_b:
+                if r["is_active"]:
+                    if st.button("非公開化", key=f"ban_{r['id']}"):
+                        r["is_active"] = False
+                        st.session_state.moderation_logs.append({
+                            "target_id": r["id"],
+                            "target_title": r["title"],
+                            "actor": user["display_name"],
+                            "action": "管理者による即時非公開化",
+                            "reason": "安全確認・管理者判断",
+                            "time": datetime.now().strftime("%Y-%m-%d %H:%M")
+                        })
+                        st.rerun()
+                else:
+                    if st.button("再公開", key=f"unban_{r['id']}"):
+                        r["is_active"] = True
+                        st.rerun()
+                        
+        st.markdown("**監査・通報ログ（改ざん防止履歴）**")
+        if not st.session_state.moderation_logs:
+            st.caption("現在、通報や停止措置の履歴はありません。")
+        else:
+            for log in reversed(st.session_state.moderation_logs):
+                st.text(f"[{log['time']}] {log['actor']} -> {log['action']} : {log['target_title']} ({log['reason']})")
