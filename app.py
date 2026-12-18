@@ -12,7 +12,15 @@ st.set_page_config(
     layout="centered"
 )
 
-REGIONS = ["すべて", "北海道", "東北", "関東", "中部", "近畿", "中国", "四国", "九州・沖縄"]
+REGIONS = ["すべて", "北日本", "東日本", "中日本", "西日本", "南日本"]
+REGION_GUIDE = {
+    "すべて": "全地域のルートを表示中",
+    "北日本": "北海道・東北エリア",
+    "東日本": "関東・甲信越エリア",
+    "中日本": "東海・北陸エリア",
+    "西日本": "近畿・中国・四国エリア",
+    "南日本": "九州・沖縄エリア"
+}
 SEASONS = ["すべて", "通年", "春", "夏", "秋", "冬"]
 
 # カスタムCSS（スマホ完結UI・右上PC操作ボックス・色分けバッジ）
@@ -54,6 +62,14 @@ st.markdown("""
     color: #0f172a;
     margin-bottom: 3px;
     font-size: 12px;
+}
+.region-header-box {
+    background-color: #f0f6fc;
+    border: 1px solid #b6d4fe;
+    border-left: 6px solid #0d6efd;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 10px 0 14px 0;
 }
 .tag-badge {
     background-color: #e8eef5;
@@ -97,12 +113,13 @@ if "db_initialized" not in st.session_state:
     st.session_state.current_user = None
     st.session_state.consents = []
     st.session_state.moderation_logs = []
+    st.session_state.selected_region = "東日本"
     
     st.session_state.routes = [
         {
             "id": "rt_001",
             "post_status": "posted",
-            "region": "関東",
+            "region": "東日本",
             "season": "通年",
             "title": "大井ふ頭〜横浜町田IC（低架下回避・トレーラー推奨）",
             "origin": "東京港 大井ふ頭",
@@ -123,13 +140,13 @@ if "db_initialized" not in st.session_state:
         {
             "id": "rt_002",
             "post_status": "wanted",
-            "region": "中部",
+            "region": "中日本",
             "season": "冬",
             "title": "【情報募集】中央道・関越〜長野方面の冬場チェーン着脱＆迂回ルート",
             "origin": "八王子IC付近",
             "destination": "長野IC付近",
             "allowed_vehicles": ["大型トラック", "トレーラー"],
-            "tags": ["冬期注意", "待機場所あり"],
+            "tags": ["冬期注意", "大型待機場所あり"],
             "time_cond": "12月〜3月の降雪・凍結時",
             "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や、坂道で詰まりにくい迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
             "waypoints": [],
@@ -172,6 +189,12 @@ def generate_google_maps_url(origin_text, dest_text, waypoints):
 def get_active_alerts():
     now = datetime.now()
     return [a for a in st.session_state.alerts if a["expires_at"] > now]
+
+def count_routes_by_region(region_name):
+    active = [r for r in st.session_state.routes if r["is_active"]]
+    if region_name == "すべて":
+        return len(active)
+    return len([r for r in active if r.get("region") == region_name])
 
 # ==========================================
 # ヘッダー（左：スマホ完結メイン案内／右上：PCでの操作案内）
@@ -270,37 +293,54 @@ else:
     ])
 
     # ------------------------------------------
-    # 画面2：ルート検索
+    # 画面2：ルート検索（5地域プルダウン切替＋専用画面風表示）
     # ------------------------------------------
     with tab1:
-        st.subheader("安全推奨ルートの検索（スマホ完結）")
+        st.subheader("安全推奨ルートの検索（地域別）")
+        
+        # プルダウンに各地域の件数を表示
+        region_choice = st.selectbox(
+            "📍 表示する地域を選んでください（プルダウン切替）",
+            REGIONS,
+            index=REGIONS.index(st.session_state.selected_region) if st.session_state.selected_region in REGIONS else 0,
+            format_func=lambda r: f"{r}（{REGION_GUIDE[r]}） — {count_routes_by_region(r)}件"
+        )
+        st.session_state.selected_region = region_choice
+        
+        # 選んだ地域の専用画面風ヘッダー
+        st.markdown(f"""
+        <div class="region-header-box">
+            <strong>📍 {region_choice} の安全ルート画面</strong><br>
+            <span style="font-size:12px; color:#475569;">対象：{REGION_GUIDE[region_choice]}</span>
+        </div>
+        """, unsafe_allow_html=True)
+        
         st.markdown(
-            '<span class="status-posted">🔵 投稿済みルート</span> ：登録済みでGoogleマップ案内可能　'
-            '<span class="status-wanted">🟠 投稿したいルート</span> ：未登録・情報募集中の枠',
+            '<span class="status-posted">🔵 投稿済みルート</span> ：Googleマップ案内可能 '
+            '<span class="status-wanted">🟠 投稿したいルート</span> ：未登録・情報募集枠',
             unsafe_allow_html=True
         )
         
-        filter_region = st.selectbox("日本の地域別", REGIONS, index=0)
-        filter_season = st.selectbox("季節別", SEASONS, index=0)
-        origin_query = st.text_input("出発地（自由入力・空欄可）", placeholder="例: 大井ふ頭、八王子IC")
-        dest_query = st.text_input("目的地（自由入力・空欄可）", placeholder="例: 横浜町田IC、長野IC")
-            
-        filter_status = st.radio(
-            "投稿ステータス",
-            ["すべて", "投稿済み", "投稿したい"],
-            horizontal=True
-        )
-        filter_vehicle = st.selectbox(
-            "車種絞り込み",
-            ["すべて", "トレーラー", "大型トラック", "中型"],
-            index=0
-        )
+        with st.expander("🔎 季節・キーワード・車種でさらに絞り込む", expanded=False):
+            filter_season = st.selectbox("季節別", SEASONS, index=0)
+            origin_query = st.text_input("出発地（自由入力・空欄可）", placeholder="例: 大井ふ頭、八王子IC")
+            dest_query = st.text_input("目的地（自由入力・空欄可）", placeholder="例: 横浜町田IC、長野IC")
+            filter_status = st.radio(
+                "投稿ステータス",
+                ["すべて", "投稿済み", "投稿したい"],
+                horizontal=True
+            )
+            filter_vehicle = st.selectbox(
+                "車種絞り込み",
+                ["すべて", "トレーラー", "大型トラック", "中型"],
+                index=0
+            )
         
         matched_routes = []
         for r in st.session_state.routes:
             if not r["is_active"]:
                 continue
-            reg_match = (filter_region == "すべて" or r.get("region") == filter_region)
+            reg_match = (region_choice == "すべて" or r.get("region") == region_choice)
             sea_match = (filter_season == "すべて" or r.get("season") == filter_season)
             orig_match = (origin_query.strip() in r["origin"]) if origin_query.strip() else True
             dest_match = (dest_query.strip() in r["destination"]) if dest_query.strip() else True
@@ -312,10 +352,10 @@ else:
             if reg_match and sea_match and orig_match and dest_match and vehicle_match and st_match:
                 matched_routes.append(r)
                     
-        st.markdown(f"**検索結果：{len(matched_routes)}件**")
+        st.markdown(f"**表示中：{len(matched_routes)}件**")
         
         if not matched_routes:
-            st.info("条件に一致するルートが見つかりませんでした。地域・季節・キーワードを緩めるか、「➕ ルート登録」から新しく追加してください。")
+            st.info(f"「{region_choice}」にはまだ該当するルートがありません。「➕ ルート登録」タブを開くと、最初から「{region_choice}」が選ばれた状態で投稿できます。")
         
         for r in matched_routes:
             is_posted = r.get("post_status", "posted") == "posted"
@@ -365,11 +405,16 @@ else:
                         st.success("通報を受け付けました。管理者が確認し必要に応じて非公開化します。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録（スマホのGoogleマップPIN緯度経度コピペ対応）
+    # 画面3：推奨ルート登録（検索画面の地域と自動連動）
     # ------------------------------------------
     with tab2:
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
-        st.caption("スマホのGoogleマップで通らせたい道路・交差点を長押し→緯度経度をコピーして貼り付けます。")
+        st.caption("検索画面で選んだ地域が初期選択されています。変更もできます。")
+        
+        default_reg_idx = 1 # 東日本をデフォルト
+        if st.session_state.selected_region in REGIONS[1:]:
+            default_reg_idx = REGIONS[1:].index(st.session_state.selected_region)
+            
         with st.form("add_route_form"):
             post_mode = st.radio(
                 "登録区分（検索画面での色分けに反映）",
@@ -377,7 +422,12 @@ else:
                 horizontal=True
             )
             
-            r_region = st.selectbox("日本の地域別", REGIONS[1:], index=2)
+            r_region = st.selectbox(
+                "投稿先の地域",
+                REGIONS[1:],
+                index=default_reg_idx,
+                format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）"
+            )
             r_season = st.selectbox("季節別", SEASONS[1:], index=0)
             r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）")
             r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース")
@@ -422,7 +472,8 @@ else:
                         "moderation_status": "approved",
                         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
-                    st.success("登録しました！「🔍 ルート検索」タブで色分け表示を確認できます。")
+                    st.session_state.selected_region = r_region
+                    st.success(f"「{r_region}」の画面に登録しました！「🔍 ルート検索」タブで確認できます。")
 
     # ------------------------------------------
     # 画面4：渋滞・通行止め報告
@@ -465,22 +516,17 @@ else:
     with tab4:
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
-        ### 1. スマホのGoogleマップから「経由地（緯度,経度）」を取る手順
+        ### 1. 地域別画面の切り替え方
+        * **「🔍 ルート検索」** の一番上にあるプルダウンから **北日本／東日本／中日本／西日本／南日本** を選ぶと、その地域専用の画面に切り替わります。
+        * そのまま **「➕ ルート登録」** を開くと、選んだ地域が自動でセットされます。
+
+        ### 2. スマホのGoogleマップから「経由地（緯度,経度）」を取る手順
         1. スマホの**Googleマップ**を開き、通らせたい道路や交差点を**長押し**して赤いピンを立てます。
         2. 画面下に表示されるメニュー（または地点名）を引き上げます。
         3. `35.5450..., 139.6850...` のような緯度・経度の数字をタップしてコピーします。
         ※建物や駐車場ではなく、**実際に走らせたい道路・車線の上**にピンを立てるのがコツです。
 
-        ### 2. スマホでこのアプリに登録し、Googleマップへ送る流れ
-        1. **「➕ ルート登録」**タブを開き、地域・季節・ルート名・出発地・目的地を入力します。
-        2. コピーした緯度・経度を**「経由地1」**（2つ目があれば**「経由地2」**）に通過順で貼り付け、現場メモを書いて公開します。
-        3. **「🔍 ルート検索」**タブで目的のルートを探し、青い**「Googleマップで案内開始」**を押すと、経由地つきのルートがGoogleマップで開きます。
-
-        ### 3. 検索画面の色分けの見方
-        * **🔵 投稿済みルート（青）**：すでに登録されたルート。そのまま「Googleマップで案内開始」を押せます。
-        * **🟠 投稿したいルート（オレンジ）**：まだ未登録で情報を募集している枠。詳しいルートを知っている場合は「➕ ルート登録」から投稿できます。
-
-        ### 4. 安全に関する大切なお願い
+        ### 3. 安全に関する大切なお願い
         * **運転中の操作は厳禁**です。必ず安全な場所に停車してから操作してください。
         * 車両制限令（高さ・幅・重量・最小回転半径）や現地の交通規制は、必ず現地の標識・誘導員に従い運転者ご自身の責任で確認してください。
         """)
@@ -511,7 +557,7 @@ else:
             col_a, col_b = st.columns([3, 1])
             with col_a:
                 status_label = "🟢 公開中" if r["is_active"] else "🔴 非公開(停止中)"
-                st.write(f"{status_label} ： {r['title']}（投稿: {r['author_name']}）")
+                st.write(f"{status_label} [{r.get('region', '-')}] ： {r['title']}（投稿: {r['author_name']}）")
             with col_b:
                 if r["is_active"]:
                     if st.button("非公開化", key=f"ban_{r['id']}"):
