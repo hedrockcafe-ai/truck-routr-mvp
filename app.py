@@ -8,7 +8,7 @@ import uuid
 # ==========================================
 st.set_page_config(
     page_title="大型車・トレーラー安全ルート共有（スマホ完結版）",
-    page_icon="🚛",
+    page_icon="🚚",
     layout="centered"
 )
 
@@ -31,14 +31,17 @@ REGION_COLORS = {
 }
 SEASONS = ["すべて", "通年", "春", "夏", "秋", "冬"]
 
-# カスタムCSS
+# カスタムCSS（やわらかい丸ゴシック体＋確実表示の日本地図レイアウト）
 st.markdown("""
 <style>
+html, body, [class*="css"], .stApp, button, input, select, textarea {
+    font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "Meiryo", "Yu Gothic", sans-serif !important;
+}
 .safety-banner {
     background-color: #d9534f;
     color: white;
-    padding: 10px;
-    border-radius: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
     font-weight: bold;
     text-align: center;
     margin-bottom: 12px;
@@ -48,7 +51,7 @@ st.markdown("""
 .mobile-badge {
     background-color: #1b5e20;
     color: white;
-    padding: 4px 10px;
+    padding: 4px 12px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: bold;
@@ -59,7 +62,7 @@ st.markdown("""
     background-color: #f4f6f9;
     border: 1px solid #cbd5e1;
     border-left: 4px solid #475569;
-    border-radius: 6px;
+    border-radius: 8px;
     padding: 8px 10px;
     font-size: 11px;
     color: #334155;
@@ -74,24 +77,59 @@ st.markdown("""
 .truck-hero-card {
     background: linear-gradient(135deg, #e0f2fe 0%, #f8fafc 60%, #fef3c7 100%);
     border: 1px solid #bae6fd;
-    border-radius: 14px;
-    padding: 14px 16px 8px 16px;
+    border-radius: 16px;
+    padding: 16px 16px 12px 16px;
     margin-bottom: 14px;
     text-align: center;
+}
+/* 日本列島グリッドマップ */
+.jp-map-wrap {
+    background: #eef6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 14px;
+    padding: 14px 10px;
+    margin-bottom: 10px;
+}
+.jp-map-title {
+    font-size: 12px;
+    font-weight: bold;
+    color: #475569;
+    margin-bottom: 8px;
+    text-align: left;
+}
+.jp-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-rows: repeat(4, 38px);
+    gap: 6px;
+    max-width: 520px;
+    margin: 0 auto;
+}
+.jp-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: bold;
+    text-align: center;
+    border: 2px solid #0f172a22;
+    line-height: 1.15;
+    padding: 2px;
 }
 .region-header-box {
     background-color: #f8fafc;
     border: 1px solid #cbd5e1;
     border-left: 6px solid #0d6efd;
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 10px 14px;
     margin: 8px 0 12px 0;
 }
 .tag-badge {
     background-color: #e8eef5;
     color: #2c4c6e;
-    padding: 3px 8px;
-    border-radius: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
     font-size: 12px;
     margin-right: 5px;
     display: inline-block;
@@ -102,7 +140,7 @@ st.markdown("""
     background-color: #1d6fa5;
     color: white;
     padding: 4px 10px;
-    border-radius: 4px;
+    border-radius: 6px;
     font-size: 12px;
     font-weight: bold;
     display: inline-block;
@@ -112,7 +150,7 @@ st.markdown("""
     background-color: #e67e22;
     color: white;
     padding: 4px 10px;
-    border-radius: 4px;
+    border-radius: 6px;
     font-size: 12px;
     font-weight: bold;
     display: inline-block;
@@ -122,101 +160,65 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# イラスト・地図 SVG 描画関数
+# イラスト・日本列島マップ描画関数
 # ==========================================
 def render_truck_hero():
-    """最初の画面用のトラックイラストバナー"""
+    """最初の画面用の単車・大型トラックイラストバナー"""
     st.markdown("""
     <div class="truck-hero-card">
-        <svg viewBox="0 0 640 165" width="100%" style="max-width:560px; height:auto;" xmlns="http://www.w3.org/2000/svg">
-            <!-- 道路 -->
-            <rect x="0" y="132" width="640" height="33" rx="6" fill="#334155"/>
-            <line x1="20" y1="148" x2="620" y2="148" stroke="#f8fafc" stroke-width="4" stroke-dasharray="24 18"/>
-            <!-- 雲 -->
-            <ellipse cx="110" cy="34" rx="34" ry="12" fill="#ffffff" opacity="0.9"/>
-            <ellipse cx="515" cy="28" rx="40" ry="13" fill="#ffffff" opacity="0.9"/>
-            <!-- トレーラー荷台 -->
-            <rect x="65" y="42" width="335" height="74" rx="10" fill="#1d6fa5" stroke="#0f172a" stroke-width="3"/>
-            <rect x="82" y="58" width="230" height="14" rx="4" fill="#e0f2fe" opacity="0.35"/>
-            <text x="232" y="96" text-anchor="middle" fill="#ffffff" font-size="18" font-weight="bold" font-family="sans-serif">SAFE ROUTE</text>
-            <!-- 連結部 -->
-            <rect x="400" y="96" width="24" height="14" fill="#475569"/>
-            <!-- トラクターヘッド（キャブ） -->
-            <path d="M424 58 L518 58 Q534 58 542 74 L564 96 Q570 103 570 116 L424 116 Z" fill="#f97316" stroke="#0f172a" stroke-width="3"/>
-            <!-- 窓 -->
-            <path d="M492 67 L515 67 Q525 67 531 78 L543 90 L492 90 Z" fill="#e0f2fe" stroke="#0f172a" stroke-width="2.5"/>
-            <!-- ヘッドライト -->
-            <rect x="556" y="101" width="12" height="10" rx="2" fill="#fde047" stroke="#0f172a" stroke-width="2"/>
-            <!-- タイヤ -->
-            <circle cx="135" cy="126" r="21" fill="#0f172a"/>
-            <circle cx="135" cy="126" r="9" fill="#cbd5e1"/>
-            <circle cx="205" cy="126" r="21" fill="#0f172a"/>
-            <circle cx="205" cy="126" r="9" fill="#cbd5e1"/>
-            <circle cx="355" cy="126" r="21" fill="#0f172a"/>
-            <circle cx="355" cy="126" r="9" fill="#cbd5e1"/>
-            <circle cx="515" cy="126" r="21" fill="#0f172a"/>
-            <circle cx="515" cy="126" r="9" fill="#cbd5e1"/>
-        </svg>
-        <div style="font-size:15px; font-weight:bold; color:#0f172a; margin-top:2px;">
-            仲間とつくる大型車・トレーラー安全ルート共有
+        <div style="font-size:56px; line-height:1.1; margin-bottom:4px;">🚚</div>
+        <div style="font-size:16px; font-weight:bold; color:#0f172a; margin-top:2px;">
+            仲間とつくる大型トラック安全ルート共有
         </div>
-        <div style="font-size:12px; color:#475569;">
+        <div style="font-size:12px; color:#475569; margin-top:4px;">
             スマホでサッと検索・登録して、そのままGoogleマップへ
         </div>
     </div>
     """, unsafe_allow_html=True)
 
-def render_japan_map_svg(selected_region, counts_map):
-    """日本列島のエリア分け地図SVG（文字表示＋選択状態ハイライト）"""
-    def fill_color(reg):
-        return REGION_COLORS[reg] if selected_region == reg else "#cbd5e1"
+def render_japan_map_grid(selected_region, counts_map):
+    """HTML/CSSで崩れず確実に表示される日本列島エリアマップ"""
+    def style_for(reg):
+        if selected_region == reg:
+            return f"background:{REGION_COLORS[reg]}; color:#ffffff; border:2.5px solid #0f172a;"
+        return "background:#dbeafe; color:#1e293b; border:1.5px solid #93c5fd;"
 
-    def stroke_width(reg):
-        return "3.5" if selected_region == reg else "1.5"
-
-    def text_color(reg):
-        return "#ffffff" if selected_region == reg else "#0f172a"
-
-    st.markdown(f"""
-    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:10px; margin-bottom:8px;">
-        <svg viewBox="0 0 620 220" width="100%" style="height:auto;" xmlns="http://www.w3.org/2000/svg">
-            <rect x="0" y="0" width="620" height="220" rx="10" fill="#eef6ff"/>
-            <text x="16" y="24" font-size="12" font-weight="bold" fill="#475569" font-family="sans-serif">日本列島エリアマップ（下のボタンで地域を選択）</text>
-
-            <!-- 北日本（北海道・東北） -->
-            <path d="M435 22 L530 16 L565 44 L525 78 L462 72 L435 48 Z"
-                  fill="{fill_color('北日本')}" stroke="#0f172a" stroke-width="{stroke_width('北日本')}" rx="6"/>
-            <path d="M448 82 L505 84 L495 148 L442 142 Z"
-                  fill="{fill_color('北日本')}" stroke="#0f172a" stroke-width="{stroke_width('北日本')}" rx="6"/>
-            <text x="498" y="54" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('北日本')}">北日本 ({counts_map['北日本']})</text>
-
-            <!-- 東日本（関東・甲信越） -->
-            <path d="M402 142 L456 144 L468 188 L398 194 Z"
-                  fill="{fill_color('東日本')}" stroke="#0f172a" stroke-width="{stroke_width('東日本')}" rx="6"/>
-            <text x="433" y="173" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('東日本')}">東日本 ({counts_map['東日本']})</text>
-
-            <!-- 中日本（東海・北陸） -->
-            <path d="M332 132 L400 138 L396 196 L326 186 Z"
-                  fill="{fill_color('中日本')}" stroke="#0f172a" stroke-width="{stroke_width('中日本')}" rx="6"/>
-            <text x="362" y="168" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('中日本')}">中日本 ({counts_map['中日本']})</text>
-
-            <!-- 西日本（近畿・中国・四国） -->
-            <path d="M218 134 L328 132 L324 185 L214 176 Z"
-                  fill="{fill_color('西日本')}" stroke="#0f172a" stroke-width="{stroke_width('西日本')}" rx="6"/>
-            <path d="M245 184 L305 186 L296 208 L242 204 Z"
-                  fill="{fill_color('西日本')}" stroke="#0f172a" stroke-width="{stroke_width('西日本')}" rx="5"/>
-            <text x="272" y="162" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('西日本')}">西日本 ({counts_map['西日本']})</text>
-
-            <!-- 南日本（九州・沖縄） -->
-            <path d="M126 146 L196 144 L184 202 L120 192 Z"
-                  fill="{fill_color('南日本')}" stroke="#0f172a" stroke-width="{stroke_width('南日本')}" rx="6"/>
-            <rect x="44" y="176" width="56" height="28" rx="5"
-                  fill="{fill_color('南日本')}" stroke="#0f172a" stroke-width="{stroke_width('南日本')}"/>
-            <text x="156" y="176" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('南日本')}">南日本 ({counts_map['南日本']})</text>
-            <text x="72" y="194" text-anchor="middle" font-size="10" font-weight="bold" fill="{text_color('南日本')}">沖縄</text>
-        </svg>
+    html = f"""
+    <div class="jp-map-wrap">
+        <div class="jp-map-title">🗾 日本列島エリアマップ（下のボタンで地域を選択）</div>
+        <div class="jp-grid">
+            <!-- 北日本：北海道 -->
+            <div class="jp-cell" style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
+                北海道<br>({counts_map['北日本']}件)
+            </div>
+            <!-- 北日本：東北 -->
+            <div class="jp-cell" style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
+                北日本<br>東北
+            </div>
+            <!-- 東日本：関東・甲信越 -->
+            <div class="jp-cell" style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
+                東日本 ({counts_map['東日本']}件)<br>関東・甲信越
+            </div>
+            <!-- 中日本：東海・北陸 -->
+            <div class="jp-cell" style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
+                中日本<br>({counts_map['中日本']}件)<br>東海・北陸
+            </div>
+            <!-- 西日本：近畿・中国・四国 -->
+            <div class="jp-cell" style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
+                西日本<br>({counts_map['西日本']}件)<br>近畿・中四国
+            </div>
+            <!-- 南日本：九州 -->
+            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
+                南日本<br>({counts_map['南日本']}件)<br>九州
+            </div>
+            <!-- 南日本：沖縄 -->
+            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
+                沖縄
+            </div>
+        </div>
     </div>
-    """, unsafe_allow_html=True)
+    """
+    st.markdown(html, unsafe_allow_html=True)
 
 # ==========================================
 # 擬似データベース初期化
@@ -234,11 +236,11 @@ if "db_initialized" not in st.session_state:
             "post_status": "posted",
             "region": "東日本",
             "season": "通年",
-            "title": "大井ふ頭〜横浜町田IC（低架下回避・トレーラー推奨）",
+            "title": "大井ふ頭〜横浜町田IC（低架下回避・大型推奨）",
             "origin": "東京港 大井ふ頭",
             "destination": "東名 横浜町田IC",
             "allowed_vehicles": ["大型トラック", "トレーラー", "中型"],
-            "tags": ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上"],
+            "tags": ["旋回余裕あり", "低架下なし", "全線2車線以上"],
             "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
             "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
             "waypoints": [
@@ -314,7 +316,7 @@ col_left, col_right = st.columns([3, 2])
 
 with col_left:
     st.markdown('<span class="mobile-badge">📱 すべてスマホ1台で完結</span>', unsafe_allow_html=True)
-    st.markdown("### 🚛 大型車・トレーラー安全ルート共有")
+    st.markdown("### 🚚 大型車・安全ルート共有")
 
 with col_right:
     st.markdown("""
@@ -345,7 +347,7 @@ if st.session_state.current_user is None:
         email = st.text_input("メールアドレス", placeholder="driver@example.com")
         invite_code = st.text_input("招待コード（仲間内パス）", type="password", placeholder="例: TRUCK2026")
         display_name = st.text_input("ニックネーム（画面表示名）", placeholder="例: 千葉の4軸乗り")
-        vehicle_type = st.selectbox("主な乗務車種", ["トレーラー", "大型トラック", "中型"])
+        vehicle_type = st.selectbox("主な乗務車種", ["大型トラック", "トレーラー", "中型"])
         
         st.markdown("**2. 利用規約・安全免責への同意（必須）**")
         with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=False):
@@ -403,13 +405,13 @@ else:
     ])
 
     # ------------------------------------------
-    # 画面2：ルート検索（地図表示＋地域選択ボタン）
+    # 画面2：ルート検索（日本列島グリッドマップ＋ボタン切替）
     # ------------------------------------------
     with tab1:
         st.subheader("安全推奨ルートの検索（地域マップ選択）")
         
         counts_map = {r: count_routes_by_region(r) for r in REGIONS}
-        render_japan_map_svg(st.session_state.selected_region, counts_map)
+        render_japan_map_grid(st.session_state.selected_region, counts_map)
         
         btn_cols = st.columns(3)
         for idx, reg in enumerate(["北日本", "東日本", "中日本", "西日本", "南日本", "すべて"]):
@@ -446,7 +448,7 @@ else:
             )
             filter_vehicle = st.selectbox(
                 "車種絞り込み",
-                ["すべて", "トレーラー", "大型トラック", "中型"],
+                ["すべて", "大型トラック", "トレーラー", "中型"],
                 index=0
             )
         
@@ -538,8 +540,8 @@ else:
             r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）")
             r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース")
             r_dest = st.text_input("目的地（住所・施設名・IC名）", placeholder="例: 東京都八王子市 八王子IC")
-            r_vehicles = st.multiselect("通行可能な適合車種", ["トレーラー", "大型トラック", "中型"], default=["大型トラック", "トレーラー"])
-            r_tags = st.multiselect("道路特徴タグ", ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
+            r_vehicles = st.multiselect("通行可能な適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"])
+            r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
             r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
             st.markdown("**経由地（スマホのGoogleマップでPINを立ててコピーした緯度,経度を貼り付け）**")
             wp1 = st.text_input("経由地1（通過順1番目・緯度,経度）", placeholder="例: 35.5450,139.6850")
