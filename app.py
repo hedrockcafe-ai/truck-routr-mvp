@@ -21,9 +21,17 @@ REGION_GUIDE = {
     "西日本": "近畿・中国・四国エリア",
     "南日本": "九州・沖縄エリア"
 }
+REGION_COLORS = {
+    "北日本": "#2b6cb0",
+    "東日本": "#0d9488",
+    "中日本": "#d97706",
+    "西日本": "#7c3aed",
+    "南日本": "#e11d48",
+    "すべて": "#334155"
+}
 SEASONS = ["すべて", "通年", "春", "夏", "秋", "冬"]
 
-# カスタムCSS（スマホ完結UI・右上PC操作ボックス・色分けバッジ）
+# カスタムCSS
 st.markdown("""
 <style>
 .safety-banner {
@@ -63,13 +71,21 @@ st.markdown("""
     margin-bottom: 3px;
     font-size: 12px;
 }
+.truck-hero-card {
+    background: linear-gradient(135deg, #e0f2fe 0%, #f8fafc 60%, #fef3c7 100%);
+    border: 1px solid #bae6fd;
+    border-radius: 14px;
+    padding: 14px 16px 8px 16px;
+    margin-bottom: 14px;
+    text-align: center;
+}
 .region-header-box {
-    background-color: #f0f6fc;
-    border: 1px solid #b6d4fe;
+    background-color: #f8fafc;
+    border: 1px solid #cbd5e1;
     border-left: 6px solid #0d6efd;
     border-radius: 6px;
     padding: 10px 14px;
-    margin: 10px 0 14px 0;
+    margin: 8px 0 12px 0;
 }
 .tag-badge {
     background-color: #e8eef5;
@@ -106,6 +122,103 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
+# イラスト・地図 SVG 描画関数
+# ==========================================
+def render_truck_hero():
+    """最初の画面用のトラックイラストバナー"""
+    st.markdown("""
+    <div class="truck-hero-card">
+        <svg viewBox="0 0 640 165" width="100%" style="max-width:560px; height:auto;" xmlns="http://www.w3.org/2000/svg">
+            <!-- 道路 -->
+            <rect x="0" y="132" width="640" height="33" rx="6" fill="#334155"/>
+            <line x1="20" y1="148" x2="620" y2="148" stroke="#f8fafc" stroke-width="4" stroke-dasharray="24 18"/>
+            <!-- 雲 -->
+            <ellipse cx="110" cy="34" rx="34" ry="12" fill="#ffffff" opacity="0.9"/>
+            <ellipse cx="515" cy="28" rx="40" ry="13" fill="#ffffff" opacity="0.9"/>
+            <!-- トレーラー荷台 -->
+            <rect x="65" y="42" width="335" height="74" rx="10" fill="#1d6fa5" stroke="#0f172a" stroke-width="3"/>
+            <rect x="82" y="58" width="230" height="14" rx="4" fill="#e0f2fe" opacity="0.35"/>
+            <text x="232" y="96" text-anchor="middle" fill="#ffffff" font-size="18" font-weight="bold" font-family="sans-serif">SAFE ROUTE</text>
+            <!-- 連結部 -->
+            <rect x="400" y="96" width="24" height="14" fill="#475569"/>
+            <!-- トラクターヘッド（キャブ） -->
+            <path d="M424 58 L518 58 Q534 58 542 74 L564 96 Q570 103 570 116 L424 116 Z" fill="#f97316" stroke="#0f172a" stroke-width="3"/>
+            <!-- 窓 -->
+            <path d="M492 67 L515 67 Q525 67 531 78 L543 90 L492 90 Z" fill="#e0f2fe" stroke="#0f172a" stroke-width="2.5"/>
+            <!-- ヘッドライト -->
+            <rect x="556" y="101" width="12" height="10" rx="2" fill="#fde047" stroke="#0f172a" stroke-width="2"/>
+            <!-- タイヤ -->
+            <circle cx="135" cy="126" r="21" fill="#0f172a"/>
+            <circle cx="135" cy="126" r="9" fill="#cbd5e1"/>
+            <circle cx="205" cy="126" r="21" fill="#0f172a"/>
+            <circle cx="205" cy="126" r="9" fill="#cbd5e1"/>
+            <circle cx="355" cy="126" r="21" fill="#0f172a"/>
+            <circle cx="355" cy="126" r="9" fill="#cbd5e1"/>
+            <circle cx="515" cy="126" r="21" fill="#0f172a"/>
+            <circle cx="515" cy="126" r="9" fill="#cbd5e1"/>
+        </svg>
+        <div style="font-size:15px; font-weight:bold; color:#0f172a; margin-top:2px;">
+            仲間とつくる大型車・トレーラー安全ルート共有
+        </div>
+        <div style="font-size:12px; color:#475569;">
+            スマホでサッと検索・登録して、そのままGoogleマップへ
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+def render_japan_map_svg(selected_region, counts_map):
+    """日本列島のエリア分け地図SVG（文字表示＋選択状態ハイライト）"""
+    def fill_color(reg):
+        return REGION_COLORS[reg] if selected_region == reg else "#cbd5e1"
+
+    def stroke_width(reg):
+        return "3.5" if selected_region == reg else "1.5"
+
+    def text_color(reg):
+        return "#ffffff" if selected_region == reg else "#0f172a"
+
+    st.markdown(f"""
+    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:10px; margin-bottom:8px;">
+        <svg viewBox="0 0 620 220" width="100%" style="height:auto;" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="0" width="620" height="220" rx="10" fill="#eef6ff"/>
+            <text x="16" y="24" font-size="12" font-weight="bold" fill="#475569" font-family="sans-serif">日本列島エリアマップ（下のボタンで地域を選択）</text>
+
+            <!-- 北日本（北海道・東北） -->
+            <path d="M435 22 L530 16 L565 44 L525 78 L462 72 L435 48 Z"
+                  fill="{fill_color('北日本')}" stroke="#0f172a" stroke-width="{stroke_width('北日本')}" rx="6"/>
+            <path d="M448 82 L505 84 L495 148 L442 142 Z"
+                  fill="{fill_color('北日本')}" stroke="#0f172a" stroke-width="{stroke_width('北日本')}" rx="6"/>
+            <text x="498" y="54" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('北日本')}">北日本 ({counts_map['北日本']})</text>
+
+            <!-- 東日本（関東・甲信越） -->
+            <path d="M402 142 L456 144 L468 188 L398 194 Z"
+                  fill="{fill_color('東日本')}" stroke="#0f172a" stroke-width="{stroke_width('東日本')}" rx="6"/>
+            <text x="433" y="173" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('東日本')}">東日本 ({counts_map['東日本']})</text>
+
+            <!-- 中日本（東海・北陸） -->
+            <path d="M332 132 L400 138 L396 196 L326 186 Z"
+                  fill="{fill_color('中日本')}" stroke="#0f172a" stroke-width="{stroke_width('中日本')}" rx="6"/>
+            <text x="362" y="168" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('中日本')}">中日本 ({counts_map['中日本']})</text>
+
+            <!-- 西日本（近畿・中国・四国） -->
+            <path d="M218 134 L328 132 L324 185 L214 176 Z"
+                  fill="{fill_color('西日本')}" stroke="#0f172a" stroke-width="{stroke_width('西日本')}" rx="6"/>
+            <path d="M245 184 L305 186 L296 208 L242 204 Z"
+                  fill="{fill_color('西日本')}" stroke="#0f172a" stroke-width="{stroke_width('西日本')}" rx="5"/>
+            <text x="272" y="162" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('西日本')}">西日本 ({counts_map['西日本']})</text>
+
+            <!-- 南日本（九州・沖縄） -->
+            <path d="M126 146 L196 144 L184 202 L120 192 Z"
+                  fill="{fill_color('南日本')}" stroke="#0f172a" stroke-width="{stroke_width('南日本')}" rx="6"/>
+            <rect x="44" y="176" width="56" height="28" rx="5"
+                  fill="{fill_color('南日本')}" stroke="#0f172a" stroke-width="{stroke_width('南日本')}"/>
+            <text x="156" y="176" text-anchor="middle" font-size="13" font-weight="bold" fill="{text_color('南日本')}">南日本 ({counts_map['南日本']})</text>
+            <text x="72" y="194" text-anchor="middle" font-size="10" font-weight="bold" fill="{text_color('南日本')}">沖縄</text>
+        </svg>
+    </div>
+    """, unsafe_allow_html=True)
+
+# ==========================================
 # 擬似データベース初期化
 # ==========================================
 if "db_initialized" not in st.session_state:
@@ -127,7 +240,7 @@ if "db_initialized" not in st.session_state:
             "allowed_vehicles": ["大型トラック", "トレーラー", "中型"],
             "tags": ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上"],
             "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
-            "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。〇〇交差点の左折は第2車線から大きく回ること。",
+            "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
             "waypoints": [
                 {"point": "35.5450,139.6850", "memo": "大師JCT付近通過"},
                 {"point": "35.4920,139.5820", "memo": "保土ヶ谷バイパス合流"}
@@ -148,7 +261,7 @@ if "db_initialized" not in st.session_state:
             "allowed_vehicles": ["大型トラック", "トレーラー"],
             "tags": ["冬期注意", "大型待機場所あり"],
             "time_cond": "12月〜3月の降雪・凍結時",
-            "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や、坂道で詰まりにくい迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
+            "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
             "waypoints": [],
             "author_name": "リクエスト枠",
             "is_active": True,
@@ -172,7 +285,6 @@ if "db_initialized" not in st.session_state:
 # コアロジック関数
 # ==========================================
 def generate_google_maps_url(origin_text, dest_text, waypoints):
-    """自由入力の地名・住所または緯度経度をGoogleマップナビURLへ変換"""
     base_url = "https://www.google.com/maps/dir/?api=1"
     params = {
         "origin": origin_text.strip(),
@@ -183,7 +295,6 @@ def generate_google_maps_url(origin_text, dest_text, waypoints):
         wp_str = "|".join([wp["point"].strip() for wp in waypoints if wp["point"].strip()])
         if wp_str:
             params["waypoints"] = wp_str
-        
     return f"{base_url}&{urllib.parse.urlencode(params)}"
 
 def get_active_alerts():
@@ -197,22 +308,21 @@ def count_routes_by_region(region_name):
     return len([r for r in active if r.get("region") == region_name])
 
 # ==========================================
-# ヘッダー（左：スマホ完結メイン案内／右上：PCでの操作案内）
+# ヘッダー（左：スマホ完結／右上：PC操作案内）
 # ==========================================
 col_left, col_right = st.columns([3, 2])
 
 with col_left:
     st.markdown('<span class="mobile-badge">📱 すべてスマホ1台で完結</span>', unsafe_allow_html=True)
     st.markdown("### 🚛 大型車・トレーラー安全ルート共有")
-    st.caption("スマホのGoogleマップ長押し→緯度経度コピペ→案内起動まで完結")
 
 with col_right:
     st.markdown("""
     <div class="pc-top-right-box">
         <div class="pc-top-right-title">💻 PCでの操作（右上配置）</div>
-        ・Googleマップ上を右クリック（Macは2本指）で座標コピー<br>
+        ・Googleマップ右クリック（Mac2本指）で座標コピー<br>
         ・登録/検索はスマホと同じ画面で操作可能<br>
-        ・実走行のナビ案内はスマホのGoogleマップ推奨
+        ・実走行のナビ案内はスマホ推奨
     </div>
     """, unsafe_allow_html=True)
 
@@ -225,10 +335,10 @@ st.markdown(
 )
 
 # ==========================================
-# 画面1：ログイン・新規登録・規約同意画面（スマホ完結）
+# 画面1：ログイン・新規登録・規約同意画面
 # ==========================================
 if st.session_state.current_user is None:
-    st.subheader("スマホでログイン・利用開始")
+    render_truck_hero()
     
     with st.form("login_form"):
         st.markdown("**1. ドライバー情報入力**")
@@ -238,10 +348,10 @@ if st.session_state.current_user is None:
         vehicle_type = st.selectbox("主な乗務車種", ["トレーラー", "大型トラック", "中型"])
         
         st.markdown("**2. 利用規約・安全免責への同意（必須）**")
-        with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=True):
+        with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=False):
             st.markdown("""
             - **運転中の操作厳禁**: 走行中の操作・注視は絶対に行わないでください。
-            - **最終確認責任**: 高さ・幅・重量制限（車両制限令）および最新の通行止め規制は、必ず現地の標識・誘導員に従い運転者自身の責任で確認してください。
+            - **最終確認責任**: 高さ・幅・重量制限および最新の通行止め規制は、現地の標識・誘導員に従い運転者自身の責任で確認してください。
             - **免責事項**: 本アプリのルート情報利用による接触・立ち往生・遅延等の損害について、運営者および投稿者は責任を負いません。
             """)
         
@@ -293,30 +403,34 @@ else:
     ])
 
     # ------------------------------------------
-    # 画面2：ルート検索（5地域プルダウン切替＋専用画面風表示）
+    # 画面2：ルート検索（地図表示＋地域選択ボタン）
     # ------------------------------------------
     with tab1:
-        st.subheader("安全推奨ルートの検索（地域別）")
+        st.subheader("安全推奨ルートの検索（地域マップ選択）")
         
-        # プルダウンに各地域の件数を表示
-        region_choice = st.selectbox(
-            "📍 表示する地域を選んでください（プルダウン切替）",
-            REGIONS,
-            index=REGIONS.index(st.session_state.selected_region) if st.session_state.selected_region in REGIONS else 0,
-            format_func=lambda r: f"{r}（{REGION_GUIDE[r]}） — {count_routes_by_region(r)}件"
-        )
-        st.session_state.selected_region = region_choice
+        counts_map = {r: count_routes_by_region(r) for r in REGIONS}
+        render_japan_map_svg(st.session_state.selected_region, counts_map)
         
-        # 選んだ地域の専用画面風ヘッダー
+        btn_cols = st.columns(3)
+        for idx, reg in enumerate(["北日本", "東日本", "中日本", "西日本", "南日本", "すべて"]):
+            with btn_cols[idx % 3]:
+                label = f"{'✅ ' if st.session_state.selected_region == reg else ''}{reg}"
+                if st.button(label, key=f"reg_btn_{reg}", use_container_width=True):
+                    st.session_state.selected_region = reg
+                    st.rerun()
+        
+        region_choice = st.session_state.selected_region
+        active_color = REGION_COLORS.get(region_choice, "#0d6efd")
+        
         st.markdown(f"""
-        <div class="region-header-box">
+        <div class="region-header-box" style="border-left-color:{active_color};">
             <strong>📍 {region_choice} の安全ルート画面</strong><br>
             <span style="font-size:12px; color:#475569;">対象：{REGION_GUIDE[region_choice]}</span>
         </div>
         """, unsafe_allow_html=True)
         
         st.markdown(
-            '<span class="status-posted">🔵 投稿済みルート</span> ：Googleマップ案内可能 '
+            '<span class="status-posted">🔵 投稿済みルート</span> ：Googleマップ案内可能　'
             '<span class="status-wanted">🟠 投稿したいルート</span> ：未登録・情報募集枠',
             unsafe_allow_html=True
         )
@@ -345,7 +459,6 @@ else:
             orig_match = (origin_query.strip() in r["origin"]) if origin_query.strip() else True
             dest_match = (dest_query.strip() in r["destination"]) if dest_query.strip() else True
             vehicle_match = (filter_vehicle == "すべて" or filter_vehicle in r["allowed_vehicles"])
-            
             current_st_label = "投稿済み" if r.get("post_status", "posted") == "posted" else "投稿したい"
             st_match = (filter_status == "すべて" or filter_status == current_st_label)
             
@@ -377,11 +490,7 @@ else:
                 st.info(f"**📝 現場メモ:**\n{r['memo']}")
                 
                 if is_posted and (r["origin"].strip() and r["destination"].strip()):
-                    gmap_url = generate_google_maps_url(
-                        r["origin"],
-                        r["destination"],
-                        r["waypoints"]
-                    )
+                    gmap_url = generate_google_maps_url(r["origin"], r["destination"], r["waypoints"])
                     st.link_button(
                         f"🗺️ Googleマップで案内開始（経由地 {len(r['waypoints'])}箇所セット済）",
                         url=gmap_url,
@@ -405,13 +514,11 @@ else:
                         st.success("通報を受け付けました。管理者が確認し必要に応じて非公開化します。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録（検索画面の地域と自動連動）
+    # 画面3：推奨ルート登録
     # ------------------------------------------
     with tab2:
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
-        st.caption("検索画面で選んだ地域が初期選択されています。変更もできます。")
-        
-        default_reg_idx = 1 # 東日本をデフォルト
+        default_reg_idx = 1
         if st.session_state.selected_region in REGIONS[1:]:
             default_reg_idx = REGIONS[1:].index(st.session_state.selected_region)
             
@@ -421,7 +528,6 @@ else:
                 ["投稿済み（青：推奨ルートとして公開）", "投稿したい（オレンジ：未登録・情報募集枠）"],
                 horizontal=True
             )
-            
             r_region = st.selectbox(
                 "投稿先の地域",
                 REGIONS[1:],
@@ -432,15 +538,12 @@ else:
             r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）")
             r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース")
             r_dest = st.text_input("目的地（住所・施設名・IC名）", placeholder="例: 東京都八王子市 八王子IC")
-                
             r_vehicles = st.multiselect("通行可能な適合車種", ["トレーラー", "大型トラック", "中型"], default=["大型トラック", "トレーラー"])
             r_tags = st.multiselect("道路特徴タグ", ["トレーラー旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
             r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
-            
             st.markdown("**経由地（スマホのGoogleマップでPINを立ててコピーした緯度,経度を貼り付け）**")
             wp1 = st.text_input("経由地1（通過順1番目・緯度,経度）", placeholder="例: 35.5450,139.6850")
             wp2 = st.text_input("経由地2（通過順2番目・必要な場合のみ）", placeholder="例: 35.4920,139.5820")
-            
             r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：〇〇交差点の左折は縁石に乗り上げやすいので大回り推奨。")
             
             if st.form_submit_button("検索一覧に反映する", use_container_width=True):
@@ -498,7 +601,7 @@ else:
                         "expires_at": datetime.now() + timedelta(hours=expire_hours),
                         "reporter": user["display_name"]
                     })
-                    st.success("アラートを投稿しました！（有効期限が過ぎると自動的に一覧から消去されます）")
+                    st.success("アラートを投稿しました！")
                     st.rerun()
                     
         st.divider()
@@ -511,24 +614,18 @@ else:
                 st.caption(f"報告者: {a['reporter']}")
 
     # ------------------------------------------
-    # 画面4.5：使い方（スマホ完結手順メイン）
+    # 画面4.5：使い方
     # ------------------------------------------
     with tab4:
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
-        ### 1. 地域別画面の切り替え方
-        * **「🔍 ルート検索」** の一番上にあるプルダウンから **北日本／東日本／中日本／西日本／南日本** を選ぶと、その地域専用の画面に切り替わります。
-        * そのまま **「➕ ルート登録」** を開くと、選んだ地域が自動でセットされます。
+        ### 1. 地図から地域を選ぶ方法
+        * 「🔍 ルート検索」の日本列島マップの下にあるボタン（北日本／東日本／中日本／西日本／南日本／すべて）を押すと、その地域に切り替わります。
 
-        ### 2. スマホのGoogleマップから「経由地（緯度,経度）」を取る手順
-        1. スマホの**Googleマップ**を開き、通らせたい道路や交差点を**長押し**して赤いピンを立てます。
-        2. 画面下に表示されるメニュー（または地点名）を引き上げます。
-        3. `35.5450..., 139.6850...` のような緯度・経度の数字をタップしてコピーします。
-        ※建物や駐車場ではなく、**実際に走らせたい道路・車線の上**にピンを立てるのがコツです。
-
-        ### 3. 安全に関する大切なお願い
-        * **運転中の操作は厳禁**です。必ず安全な場所に停車してから操作してください。
-        * 車両制限令（高さ・幅・重量・最小回転半径）や現地の交通規制は、必ず現地の標識・誘導員に従い運転者ご自身の責任で確認してください。
+        ### 2. Googleマップから「経由地（緯度,経度）」を取る手順
+        1. Googleマップで通らせたい道路や交差点を**長押し**して赤いピンを立てます。
+        2. 下のメニューを引き上げ、`35.5450..., 139.6850...` の数字をコピーします。
+        3. 「➕ ルート登録」の経由地欄に貼り付けて公開します。
         """)
 
     # ------------------------------------------
@@ -537,48 +634,23 @@ else:
     with tab5:
         st.subheader("マイページ・アカウント管理")
         st.write(f"**ドライバー名:** {user['display_name']} （主乗務: {user['vehicle_type']} / 権限: `{user['role']}`）")
-        st.caption("※規約同意記録: 利用規約・免責事項 v1.0 同意済")
-        
         if st.button("ログアウト"):
             st.session_state.current_user = None
             st.rerun()
-            
-        with st.expander("⚠️ アカウント削除・退会（個人情報消去申請）"):
-            st.warning("退会を実行すると、あなたの登録メールアドレスおよび個人情報は即座に消去されます。")
-            if st.button("アカウントを完全に削除する", type="primary"):
-                st.session_state.current_user = None
-                st.success("アカウント情報を削除しました。")
-                st.rerun()
 
         st.divider()
         st.subheader("🛡️ 管理者メニュー（UGC・安全管理）")
-        st.markdown("**登録ルート一覧の公開ステータス管理**")
         for r in st.session_state.routes:
             col_a, col_b = st.columns([3, 1])
             with col_a:
                 status_label = "🟢 公開中" if r["is_active"] else "🔴 非公開(停止中)"
-                st.write(f"{status_label} [{r.get('region', '-')}] ： {r['title']}（投稿: {r['author_name']}）")
+                st.write(f"{status_label} [{r.get('region', '-')}] ： {r['title']}")
             with col_b:
                 if r["is_active"]:
                     if st.button("非公開化", key=f"ban_{r['id']}"):
                         r["is_active"] = False
-                        st.session_state.moderation_logs.append({
-                            "target_id": r["id"],
-                            "target_title": r["title"],
-                            "actor": user["display_name"],
-                            "action": "管理者による即時非公開化",
-                            "reason": "安全確認・管理者判断",
-                            "time": datetime.now().strftime("%Y-%m-%d %H:%M")
-                        })
                         st.rerun()
                 else:
                     if st.button("再公開", key=f"unban_{r['id']}"):
                         r["is_active"] = True
                         st.rerun()
-                        
-        st.markdown("**監査・通報ログ（改ざん防止履歴）**")
-        if not st.session_state.moderation_logs:
-            st.caption("現在、通報や停止措置の履歴はありません。")
-        else:
-            for log in reversed(st.session_state.moderation_logs):
-                st.text(f"[{log['time']}] {log['actor']} -> {log['action']} : {log['target_title']} ({log['reason']})")
