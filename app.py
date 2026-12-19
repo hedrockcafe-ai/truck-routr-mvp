@@ -337,52 +337,82 @@ st.markdown(
 )
 
 # ==========================================
-# 画面1：ログイン・新規登録・規約同意画面
+# 画面1：ログイン・新規登録・規約同意画面（リアルタイム色変更）
 # ==========================================
 if st.session_state.current_user is None:
     render_truck_hero()
     
-    with st.form("login_form"):
-        st.markdown("**1. ドライバー情報入力**")
-        email = st.text_input("メールアドレス", placeholder="driver@example.com")
-        invite_code = st.text_input("招待コード（仲間内パス）", type="password", placeholder="例: TRUCK2026")
-        display_name = st.text_input("ニックネーム（画面表示名）", placeholder="例: 千葉の4軸乗り")
-        vehicle_type = st.selectbox("主な乗務車種", ["大型トラック", "トレーラー", "中型"])
-        
-        st.markdown("**2. 利用規約・安全免責への同意（必須）**")
-        with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=False):
-            st.markdown("""
-            - **運転中の操作厳禁**: 走行中の操作・注視は絶対に行わないでください。
-            - **最終確認責任**: 高さ・幅・重量制限および最新の通行止め規制は、現地の標識・誘導員に従い運転者自身の責任で確認してください。
-            - **免責事項**: 本アプリのルート情報利用による接触・立ち往生・遅延等の損害について、運営者および投稿者は責任を負いません。
-            """)
-        
-        agreed = st.checkbox("上記の利用規約・プライバシーポリシー・安全運転免責事項（v1.0）に同意します")
-        submitted = st.form_submit_button("同意してスマホで開始する", use_container_width=True)
-        
-        if submitted:
-            if not email or not display_name:
-                st.error("メールアドレスとニックネームを入力してください。")
-            elif invite_code != "TRUCK2026":
-                st.error("招待コードが正しくありません。（デモ用コード: TRUCK2026）")
-            elif not agreed:
-                st.error("利用には規約および安全免責事項への同意が必須です。")
-            else:
-                user_id = str(uuid.uuid4())
-                role = "admin" if "管理" in display_name else "trusted"
-                st.session_state.current_user = {
-                    "id": user_id,
-                    "email": email,
-                    "display_name": display_name,
-                    "vehicle_type": vehicle_type,
-                    "role": role
-                }
-                st.session_state.consents.append({
-                    "user_id": user_id,
-                    "version": "v1.0",
-                    "consented_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                })
-                st.rerun()
+    st.markdown("**1. ドライバー情報入力**")
+    email = st.text_input("メールアドレス", placeholder="driver@example.com")
+    invite_code = st.text_input("招待コード（仲間内パス）", type="password", placeholder="例: TRUCK2026")
+    display_name = st.text_input("ニックネーム（画面表示名）", placeholder="例: 千葉の4軸乗り")
+    vehicle_type = st.selectbox("主な乗務車種", ["大型トラック", "トレーラー", "中型"])
+    
+    st.markdown("**2. 利用規約・安全免責への同意（必須）**")
+    with st.expander("📄 利用規約・プライバシーポリシー・安全運転免責事項を読む", expanded=False):
+        st.markdown("""
+        - **運転中の操作厳禁**: 走行中の操作・注視は絶対に行わないでください。
+        - **最終確認責任**: 高さ・幅・重量制限および最新の通行止め規制は、現地の標識・誘導員に従い運転者自身の責任で確認してください。
+        - **免責事項**: 本アプリのルート情報利用による接触・立ち往生・遅延等の損害について、運営者および投稿者は責任を負いません。
+        """)
+    
+    agreed = st.checkbox("上記の利用規約・プライバシーポリシー・安全運転免責事項（v1.0）に同意します")
+    
+    # チェック状態に応じてボタンの色を切り替え（未チェック＝白／チェック済＝赤）
+    if agreed:
+        st.markdown("""
+        <style>
+        div.stButton > button[kind="primary"] {
+            background-color: #d9534f !important;
+            color: #ffffff !important;
+            border: 1.5px solid #b52b27 !important;
+            font-weight: bold !important;
+        }
+        div.stButton > button[kind="primary"]:hover {
+            background-color: #c9302c !important;
+            border-color: #ac2925 !important;
+        }
+        </style>
+        """, unsafe_allow_html=True)
+        btn_type = "primary"
+    else:
+        st.markdown("""
+        <style>
+        div.stButton > button[kind="secondary"] {
+            background-color: #ffffff !important;
+            color: #334155 !important;
+            border: 1.5px solid #cbd5e1 !important;
+            font-weight: bold !important;
+        }
+        </style>
+        """, unsafe_allow_html=True)
+        btn_type = "secondary"
+    
+    submitted = st.button("ログイン", type=btn_type, use_container_width=True)
+    
+    if submitted:
+        if not email or not display_name:
+            st.error("メールアドレスとニックネームを入力してください。")
+        elif invite_code != "TRUCK2026":
+            st.error("招待コードが正しくありません。（デモ用コード: TRUCK2026）")
+        elif not agreed:
+            st.error("利用には規約および安全免責事項への同意が必須です。")
+        else:
+            user_id = str(uuid.uuid4())
+            role = "admin" if "管理" in display_name else "trusted"
+            st.session_state.current_user = {
+                "id": user_id,
+                "email": email,
+                "display_name": display_name,
+                "vehicle_type": vehicle_type,
+                "role": role
+            }
+            st.session_state.consents.append({
+                "user_id": user_id,
+                "version": "v1.0",
+                "consented_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            })
+            st.rerun()
 
 # ==========================================
 # ログイン後のメイン画面
