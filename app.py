@@ -31,7 +31,15 @@ REGION_COLORS = {
 }
 SEASONS = ["すべて", "通年", "春", "夏", "秋", "冬"]
 
-# カスタムCSS（やわらかい丸ゴシック体＋確実表示の日本地図レイアウト）
+NAV_ITEMS = [
+    ("search", "🔍 ルート検索"),
+    ("add", "➕ ルート登録"),
+    ("alert", "🚨 渋滞・規制"),
+    ("guide", "📱 使い方"),
+    ("mypage", "⚙️ マイページ・管理")
+]
+
+# カスタムCSS
 st.markdown("""
 <style>
 html, body, [class*="css"], .stApp, button, input, select, textarea {
@@ -82,7 +90,7 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
     margin-bottom: 14px;
     text-align: center;
 }
-/* 日本列島グリッドマップ */
+/* 日本列島グリッドマップ（クリック可能） */
 .jp-map-wrap {
     background: #eef6ff;
     border: 1px solid #bfdbfe;
@@ -100,7 +108,7 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
 .jp-grid {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
-    grid-template-rows: repeat(4, 38px);
+    grid-template-rows: repeat(4, 42px);
     gap: 6px;
     max-width: 520px;
     margin: 0 auto;
@@ -113,9 +121,15 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
     font-size: 12px;
     font-weight: bold;
     text-align: center;
-    border: 2px solid #0f172a22;
     line-height: 1.15;
     padding: 2px;
+    text-decoration: none !important;
+    cursor: pointer;
+    transition: transform 0.1s ease, opacity 0.1s ease;
+}
+.jp-cell:hover {
+    opacity: 0.9;
+    transform: scale(1.03);
 }
 .region-header-box {
     background-color: #f8fafc;
@@ -163,7 +177,6 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
 # イラスト・日本列島マップ描画関数
 # ==========================================
 def render_truck_hero():
-    """最初の画面用の単車・大型トラックイラストバナー"""
     st.markdown("""
     <div class="truck-hero-card">
         <div style="font-size:56px; line-height:1.1; margin-bottom:4px;">🚚</div>
@@ -177,44 +190,54 @@ def render_truck_hero():
     """, unsafe_allow_html=True)
 
 def render_japan_map_grid(selected_region, counts_map):
-    """HTML/CSSで崩れず確実に表示される日本列島エリアマップ"""
+    """地図内の各地域を直接タップ／クリックして切り替え可能な日本列島マップ"""
     def style_for(reg):
         if selected_region == reg:
             return f"background:{REGION_COLORS[reg]}; color:#ffffff; border:2.5px solid #0f172a;"
         return "background:#dbeafe; color:#1e293b; border:1.5px solid #93c5fd;"
 
+    def link_for(reg):
+        return f"?region={urllib.parse.quote(reg)}"
+
     html = f"""
     <div class="jp-map-wrap">
-        <div class="jp-map-title">🗾 日本列島エリアマップ（下のボタンで地域を選択）</div>
+        <div class="jp-map-title">🗾 日本列島エリアマップ（地図内の地域または下のボタンをタップ）</div>
         <div class="jp-grid">
             <!-- 北日本：北海道 -->
-            <div class="jp-cell" style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
+            <a class="jp-cell" href="{link_for('北日本')}" target="_self"
+               style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
                 北海道<br>({counts_map['北日本']}件)
-            </div>
+            </a>
             <!-- 北日本：東北 -->
-            <div class="jp-cell" style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
+            <a class="jp-cell" href="{link_for('北日本')}" target="_self"
+               style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
                 北日本<br>東北
-            </div>
+            </a>
             <!-- 東日本：関東・甲信越 -->
-            <div class="jp-cell" style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
+            <a class="jp-cell" href="{link_for('東日本')}" target="_self"
+               style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
                 東日本 ({counts_map['東日本']}件)<br>関東・甲信越
-            </div>
+            </a>
             <!-- 中日本：東海・北陸 -->
-            <div class="jp-cell" style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
+            <a class="jp-cell" href="{link_for('中日本')}" target="_self"
+               style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
                 中日本<br>({counts_map['中日本']}件)<br>東海・北陸
-            </div>
+            </a>
             <!-- 西日本：近畿・中国・四国 -->
-            <div class="jp-cell" style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
+            <a class="jp-cell" href="{link_for('西日本')}" target="_self"
+               style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
                 西日本<br>({counts_map['西日本']}件)<br>近畿・中四国
-            </div>
+            </a>
             <!-- 南日本：九州 -->
-            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
+            <a class="jp-cell" href="{link_for('南日本')}" target="_self"
+               style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
                 南日本<br>({counts_map['南日本']}件)<br>九州
-            </div>
+            </a>
             <!-- 南日本：沖縄 -->
-            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
+            <a class="jp-cell" href="{link_for('南日本')}" target="_self"
+               style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
                 沖縄
-            </div>
+            </a>
         </div>
     </div>
     """
@@ -229,6 +252,7 @@ if "db_initialized" not in st.session_state:
     st.session_state.consents = []
     st.session_state.moderation_logs = []
     st.session_state.selected_region = "東日本"
+    st.session_state.active_menu = "search"
     
     st.session_state.routes = [
         {
@@ -282,6 +306,13 @@ if "db_initialized" not in st.session_state:
             "reporter": "湾岸の海コン乗り"
         }
     ]
+
+# 地図内リンクからの地域選択を反映
+if "region" in st.query_params:
+    q_reg = st.query_params["region"]
+    if q_reg in REGIONS:
+        st.session_state.selected_region = q_reg
+    del st.query_params["region"]
 
 # ==========================================
 # コアロジック関数
@@ -358,7 +389,6 @@ if st.session_state.current_user is None:
     
     agreed = st.checkbox("上記の利用規約・プライバシーポリシー・安全運転免責事項（v1.0）に同意します")
     
-    # チェック状態に応じてボタンの色を切り替え（未チェック＝白／チェック済＝赤）
     if agreed:
         st.markdown("""
         <style>
@@ -412,6 +442,7 @@ if st.session_state.current_user is None:
                 "version": "v1.0",
                 "consented_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             })
+            st.session_state.active_menu = "search"
             st.rerun()
 
 # ==========================================
@@ -426,18 +457,30 @@ else:
         rem_mins = int((latest["expires_at"] - datetime.now()).total_seconds() / 60)
         st.warning(f"**【最新規制速報】{latest['type']} {latest['location']}** ：{latest['description']}（あと約{rem_mins}分有効）")
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "🔍 ルート検索",
-        "➕ ルート登録",
-        "🚨 渋滞・規制報告",
-        "📱 使い方",
-        "⚙️ マイページ・管理"
-    ])
+    # 横スライド不要の「2段表示メニュー」
+    row1 = st.columns(3)
+    for idx, (key, label) in enumerate(NAV_ITEMS[:3]):
+        with row1[idx]:
+            is_active = (st.session_state.active_menu == key)
+            if st.button(label, key=f"nav_{key}", type="primary" if is_active else "secondary", use_container_width=True):
+                st.session_state.active_menu = key
+                st.rerun()
+
+    row2 = st.columns(2)
+    for idx, (key, label) in enumerate(NAV_ITEMS[3:]):
+        with row2[idx]:
+            is_active = (st.session_state.active_menu == key)
+            if st.button(label, key=f"nav_{key}", type="primary" if is_active else "secondary", use_container_width=True):
+                st.session_state.active_menu = key
+                st.rerun()
+
+    st.divider()
+    current_menu = st.session_state.active_menu
 
     # ------------------------------------------
-    # 画面2：ルート検索（日本列島グリッドマップ＋ボタン切替）
+    # 画面2：ルート検索（日本列島マップ内タップ＋ボタン切替）
     # ------------------------------------------
-    with tab1:
+    if current_menu == "search":
         st.subheader("安全推奨ルートの検索（地域マップ選択）")
         
         counts_map = {r: count_routes_by_region(r) for r in REGIONS}
@@ -500,7 +543,7 @@ else:
         st.markdown(f"**表示中：{len(matched_routes)}件**")
         
         if not matched_routes:
-            st.info(f"「{region_choice}」にはまだ該当するルートがありません。「➕ ルート登録」タブを開くと、最初から「{region_choice}」が選ばれた状態で投稿できます。")
+            st.info(f"「{region_choice}」にはまだ該当するルートがありません。「➕ ルート登録」を開くと、最初から「{region_choice}」が選ばれた状態で投稿できます。")
         
         for r in matched_routes:
             is_posted = r.get("post_status", "posted") == "posted"
@@ -530,7 +573,7 @@ else:
                         use_container_width=True
                     )
                 else:
-                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。知見がある場合は「➕ ルート登録」タブから本登録してください。")
+                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。知見がある場合は「➕ ルート登録」から本登録してください。")
                 
                 with st.expander("🚨 このルートの誤情報・通行不可を通報する"):
                     report_reason = st.text_input("理由（例：工事で高さ制限ができた、大型進入禁止になった）", key=f"rep_{r['id']}")
@@ -548,7 +591,7 @@ else:
     # ------------------------------------------
     # 画面3：推奨ルート登録
     # ------------------------------------------
-    with tab2:
+    elif current_menu == "add":
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
         default_reg_idx = 1
         if st.session_state.selected_region in REGIONS[1:]:
@@ -608,12 +651,12 @@ else:
                         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
                     st.session_state.selected_region = r_region
-                    st.success(f"「{r_region}」の画面に登録しました！「🔍 ルート検索」タブで確認できます。")
+                    st.success(f"「{r_region}」の画面に登録しました！「🔍 ルート検索」で確認できます。")
 
     # ------------------------------------------
     # 画面4：渋滞・通行止め報告
     # ------------------------------------------
-    with tab3:
+    elif current_menu == "alert":
         st.subheader("現場の渋滞・通行止めを報告（スマホ完結）")
         with st.form("alert_form"):
             a_type = st.radio("種別", ["🚗 渋滞", "⛔ 通行止め", "💥 事故", "🚧 車線規制", "❄️ 路面・天候注意"], horizontal=True)
@@ -648,11 +691,11 @@ else:
     # ------------------------------------------
     # 画面4.5：使い方
     # ------------------------------------------
-    with tab4:
+    elif current_menu == "guide":
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
         ### 1. 地図から地域を選ぶ方法
-        * 「🔍 ルート検索」の日本列島マップの下にあるボタン（北日本／東日本／中日本／西日本／南日本／すべて）を押すと、その地域に切り替わります。
+        * 「🔍 ルート検索」の日本列島マップ内の地域（北日本／東日本／中日本／西日本／南日本）を直接タップしても、下のボタンを押しても地域が切り替わります。
 
         ### 2. Googleマップから「経由地（緯度,経度）」を取る手順
         1. Googleマップで通らせたい道路や交差点を**長押し**して赤いピンを立てます。
@@ -663,7 +706,7 @@ else:
     # ------------------------------------------
     # 画面5：マイページ・管理画面
     # ------------------------------------------
-    with tab5:
+    elif current_menu == "mypage":
         st.subheader("マイページ・アカウント管理")
         st.write(f"**ドライバー名:** {user['display_name']} （主乗務: {user['vehicle_type']} / 権限: `{user['role']}`）")
         if st.button("ログアウト"):
