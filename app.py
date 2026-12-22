@@ -1,7 +1,9 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from datetime import datetime, timedelta
 import urllib.parse
 import uuid
+import json
 
 # ==========================================
 # 初期設定・ページ構成
@@ -90,7 +92,6 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
     margin-bottom: 14px;
     text-align: center;
 }
-/* 日本列島グリッドマップ（クリック可能） */
 .jp-map-wrap {
     background: #eef6ff;
     border: 1px solid #bfdbfe;
@@ -190,7 +191,6 @@ def render_truck_hero():
     """, unsafe_allow_html=True)
 
 def render_japan_map_grid(selected_region, counts_map):
-    """地図内の各地域を直接タップ／クリックして切り替え可能な日本列島マップ"""
     def style_for(reg):
         if selected_region == reg:
             return f"background:{REGION_COLORS[reg]}; color:#ffffff; border:2.5px solid #0f172a;"
@@ -203,37 +203,30 @@ def render_japan_map_grid(selected_region, counts_map):
     <div class="jp-map-wrap">
         <div class="jp-map-title">🗾 日本列島エリアマップ（地図内の地域または下のボタンをタップ）</div>
         <div class="jp-grid">
-            <!-- 北日本：北海道 -->
             <a class="jp-cell" href="{link_for('北日本')}" target="_self"
                style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
                 北海道<br>({counts_map['北日本']}件)
             </a>
-            <!-- 北日本：東北 -->
             <a class="jp-cell" href="{link_for('北日本')}" target="_self"
                style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
                 北日本<br>東北
             </a>
-            <!-- 東日本：関東・甲信越 -->
             <a class="jp-cell" href="{link_for('東日本')}" target="_self"
                style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
                 東日本 ({counts_map['東日本']}件)<br>関東・甲信越
             </a>
-            <!-- 中日本：東海・北陸 -->
             <a class="jp-cell" href="{link_for('中日本')}" target="_self"
                style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
                 中日本<br>({counts_map['中日本']}件)<br>東海・北陸
             </a>
-            <!-- 西日本：近畿・中国・四国 -->
             <a class="jp-cell" href="{link_for('西日本')}" target="_self"
                style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
                 西日本<br>({counts_map['西日本']}件)<br>近畿・中四国
             </a>
-            <!-- 南日本：九州 -->
             <a class="jp-cell" href="{link_for('南日本')}" target="_self"
                style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
                 南日本<br>({counts_map['南日本']}件)<br>九州
             </a>
-            <!-- 南日本：沖縄 -->
             <a class="jp-cell" href="{link_for('南日本')}" target="_self"
                style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
                 沖縄
@@ -242,6 +235,199 @@ def render_japan_map_grid(selected_region, counts_map):
     </div>
     """
     st.markdown(html, unsafe_allow_html=True)
+
+# ==========================================
+# ジオフェンス音声案内コンポーネント
+# ==========================================
+def parse_lat_lng(point_text):
+    try:
+        parts = [p.strip() for p in str(point_text).split(",")]
+        if len(parts) != 2:
+            return None
+        lat = float(parts[0])
+        lng = float(parts[1])
+        if -90 <= lat <= 90 and -180 <= lng <= 180:
+            return lat, lng
+    except Exception:
+        return None
+    return None
+
+def render_geofence_runner(route_id, route_title, waypoints):
+    pins = []
+    for idx, wp in enumerate(waypoints):
+        coords = parse_lat_lng(wp.get("point", ""))
+        if not coords:
+            continue
+        pins.append({
+            "id": f"{route_id}_wp_{idx}",
+            "label": f"経由地{idx + 1}",
+            "lat": coords[0],
+            "lng": coords[1],
+            "alert_enabled": bool(wp.get("alert_enabled", True)),
+            "radius_m": int(wp.get("radius_m", 300) or 300),
+            "voice_memo": wp.get("voice_memo") or wp.get("memo") or f"経由地{idx + 1}に接近しました。"
+        })
+
+    if not pins:
+        st.caption("※有効な緯度,経度ピンがないため、音声ジオフェンスは待機中です。")
+        return
+
+    pins_json = json.dumps(pins, ensure_ascii=False)
+    safe_title = json.dumps(route_title, ensure_ascii=False)
+
+    html = f"""
+    <div style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:12px; padding:12px; font-family:'Hiragino Maru Gothic ProN','Meiryo',sans-serif;">
+        <div style="font-weight:bold; font-size:13px; color:#0f172a; margin-bottom:6px;">
+            🔊 接近音声案内（ジオフェンス）：{safe_title[1:-1]}
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <button id="startDriveBtn" onclick="startDriveMode()"
+                style="flex:1; min-width:140px; padding:10px 12px; border:none; border-radius:8px; background:#1b5e20; color:#fff; font-weight:bold; cursor:pointer;">
+                🚦 走行モード開始
+            </button>
+            <button id="stopDriveBtn" onclick="stopDriveMode()"
+                style="padding:10px 12px; border:1px solid #94a3b8; border-radius:8px; background:#fff; color:#334155; font-weight:bold; cursor:pointer;">
+                ⏹ 停止
+            </button>
+        </div>
+        <div id="gfStatus" style="font-size:12px; color:#334155; line-height:1.5;">
+            待機中（「走行モード開始」で音声有効化・GPS監視・画面スリープ防止を開始）
+        </div>
+        <div id="gfDistances" style="font-size:11px; color:#475569; margin-top:6px;"></div>
+    </div>
+
+    <script>
+    const GF_PINS = {pins_json};
+    const RESET_MARGIN_M = 100; // 通知距離 + 100m 離れるまで再通知しない
+    let watchId = null;
+    let wakeLock = null;
+    let notifiedMap = {{}};
+
+    function calcDistanceMeters(lat1, lon1, lat2, lon2) {{
+        const R = 6371000;
+        const toRad = (d) => d * Math.PI / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }}
+
+    function unlockSpeech() {{
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        const silent = new SpeechSynthesisUtterance(' ');
+        silent.lang = 'ja-JP';
+        silent.volume = 0.0;
+        window.speechSynthesis.speak(silent);
+    }}
+
+    function speakJapanese(text) {{
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = 'ja-JP';
+        utt.rate = 1.0;
+        utt.volume = 1.0;
+        window.speechSynthesis.speak(utt);
+    }}
+
+    async function requestWakeLock() {{
+        try {{
+            if ('wakeLock' in navigator) {{
+                wakeLock = await navigator.wakeLock.request('screen');
+            }}
+        }} catch (e) {{
+            console.log('WakeLock:', e);
+        }}
+    }}
+
+    function releaseWakeLock() {{
+        if (wakeLock) {{
+            wakeLock.release().catch(() => {{}});
+            wakeLock = null;
+        }}
+    }}
+
+    async function startDriveMode() {{
+        if (!('geolocation' in navigator)) {{
+            document.getElementById('gfStatus').innerText = 'この端末はGPSに対応していません。';
+            return;
+        }}
+        unlockSpeech();
+        await requestWakeLock();
+        notifiedMap = {{}};
+
+        if (watchId !== null) {{
+            navigator.geolocation.clearWatch(watchId);
+        }}
+
+        document.getElementById('gfStatus').innerText = '📡 GPS監視中（高精度・画面スリープ防止試行中）...';
+
+        watchId = navigator.geolocation.watchPosition(
+            (pos) => {{
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                const acc = Math.round(pos.coords.accuracy || 0);
+                const lines = [];
+
+                GF_PINS.forEach((pin) => {{
+                    const dist = Math.round(calcDistanceMeters(lat, lng, pin.lat, pin.lng));
+                    const statusText = pin.alert_enabled ? `ON(${{pin.radius_m}}m)` : 'OFF';
+
+                    if (pin.alert_enabled) {{
+                        if (dist <= pin.radius_m && !notifiedMap[pin.id]) {{
+                            notifiedMap[pin.id] = true;
+                            speakJapanese(`${{pin.label}}に接近しました。${{pin.voice_memo}}`);
+                            lines.push(`🔊 ${{pin.label}}: 約${{dist}}m（読み上げ済）`);
+                        }} else if (dist > pin.radius_m + RESET_MARGIN_M && notifiedMap[pin.id]) {{
+                            notifiedMap[pin.id] = false;
+                            lines.push(`📍 ${{pin.label}}: 約${{dist}}m（再待機）`);
+                        }} else {{
+                            lines.push(`📍 ${{pin.label}}: 約${{dist}}m [${{statusText}}]`);
+                        }}
+                    }} else {{
+                        lines.push(`⚪ ${{pin.label}}: 約${{dist}}m [OFF]`);
+                    }}
+                }});
+
+                document.getElementById('gfStatus').innerText =
+                    `📡 監視中（誤差約${{acc}}m / WakeLock: ${{wakeLock ? '有効' : '非対応または制限中'}})`;
+                document.getElementById('gfDistances').innerHTML = lines.join('<br>');
+            }},
+            (err) => {{
+                document.getElementById('gfStatus').innerText = `⚠️ GPS取得エラー: ${{err.message}}`;
+            }},
+            {{
+                enableHighAccuracy: true,
+                maximumAge: 1000,
+                timeout: 15000
+            }}
+        );
+    }}
+
+    function stopDriveMode() {{
+        if (watchId !== null) {{
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+        }}
+        if ('speechSynthesis' in window) {{
+            window.speechSynthesis.cancel();
+        }}
+        releaseWakeLock();
+        document.getElementById('gfStatus').innerText = '⏹ 走行モードを停止しました。';
+    }}
+
+    document.addEventListener('visibilitychange', async () => {{
+        if (document.visibilityState === 'visible' && watchId !== null) {{
+            await requestWakeLock();
+        }}
+    }});
+    </script>
+    """
+    components.html(html, height=195)
 
 # ==========================================
 # 擬似データベース初期化
@@ -268,8 +454,20 @@ if "db_initialized" not in st.session_state:
             "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
             "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
             "waypoints": [
-                {"point": "35.5450,139.6850", "memo": "大師JCT付近通過"},
-                {"point": "35.4920,139.5820", "memo": "保土ヶ谷バイパス合流"}
+                {
+                    "point": "35.5450,139.6850",
+                    "memo": "大師JCT付近通過",
+                    "alert_enabled": True,
+                    "radius_m": 300,
+                    "voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
+                },
+                {
+                    "point": "35.4920,139.5820",
+                    "memo": "保土ヶ谷バイパス合流",
+                    "alert_enabled": True,
+                    "radius_m": 300,
+                    "voice_memo": "保土ヶ谷バイパス合流地点に接近しています。"
+                }
             ],
             "author_name": "千葉の4軸乗り",
             "is_active": True,
@@ -307,7 +505,6 @@ if "db_initialized" not in st.session_state:
         }
     ]
 
-# 地図内リンクからの地域選択を反映
 if "region" in st.query_params:
     q_reg = st.query_params["region"]
     if q_reg in REGIONS:
@@ -325,7 +522,7 @@ def generate_google_maps_url(origin_text, dest_text, waypoints):
         "travelmode": "driving"
     }
     if waypoints:
-        wp_str = "|".join([wp["point"].strip() for wp in waypoints if wp["point"].strip()])
+        wp_str = "|".join([wp["point"].strip() for wp in waypoints if wp.get("point", "").strip()])
         if wp_str:
             params["waypoints"] = wp_str
     return f"{base_url}&{urllib.parse.urlencode(params)}"
@@ -341,7 +538,7 @@ def count_routes_by_region(region_name):
     return len([r for r in active if r.get("region") == region_name])
 
 # ==========================================
-# ヘッダー（左：スマホ完結／右上：PC操作案内）
+# ヘッダー
 # ==========================================
 col_left, col_right = st.columns([3, 2])
 
@@ -359,16 +556,13 @@ with col_right:
     </div>
     """, unsafe_allow_html=True)
 
-# ==========================================
-# 常時表示：安全運転警告バナー
-# ==========================================
 st.markdown(
     '<div class="safety-banner">⚠️ 運転中の画面操作・注視は法律で禁止されています。<br>必ず安全な場所に停車してから操作してください。</div>',
     unsafe_allow_html=True
 )
 
 # ==========================================
-# 画面1：ログイン・新規登録・規約同意画面（リアルタイム色変更）
+# 画面1：ログイン・新規登録・規約同意画面
 # ==========================================
 if st.session_state.current_user is None:
     render_truck_hero()
@@ -397,10 +591,6 @@ if st.session_state.current_user is None:
             color: #ffffff !important;
             border: 1.5px solid #b52b27 !important;
             font-weight: bold !important;
-        }
-        div.stButton > button[kind="primary"]:hover {
-            background-color: #c9302c !important;
-            border-color: #ac2925 !important;
         }
         </style>
         """, unsafe_allow_html=True)
@@ -457,7 +647,6 @@ else:
         rem_mins = int((latest["expires_at"] - datetime.now()).total_seconds() / 60)
         st.warning(f"**【最新規制速報】{latest['type']} {latest['location']}** ：{latest['description']}（あと約{rem_mins}分有効）")
 
-    # 横スライド不要の「2段表示メニュー」
     row1 = st.columns(3)
     for idx, (key, label) in enumerate(NAV_ITEMS[:3]):
         with row1[idx]:
@@ -478,7 +667,7 @@ else:
     current_menu = st.session_state.active_menu
 
     # ------------------------------------------
-    # 画面2：ルート検索（日本列島マップ内タップ＋ボタン切替）
+    # 画面2：ルート検索
     # ------------------------------------------
     if current_menu == "search":
         st.subheader("安全推奨ルートの検索（地域マップ選択）")
@@ -514,16 +703,8 @@ else:
             filter_season = st.selectbox("季節別", SEASONS, index=0)
             origin_query = st.text_input("出発地（自由入力・空欄可）", placeholder="例: 大井ふ頭、八王子IC")
             dest_query = st.text_input("目的地（自由入力・空欄可）", placeholder="例: 横浜町田IC、長野IC")
-            filter_status = st.radio(
-                "投稿ステータス",
-                ["すべて", "投稿済み", "投稿したい"],
-                horizontal=True
-            )
-            filter_vehicle = st.selectbox(
-                "車種絞り込み",
-                ["すべて", "大型トラック", "トレーラー", "中型"],
-                index=0
-            )
+            filter_status = st.radio("投稿ステータス", ["すべて", "投稿済み", "投稿したい"], horizontal=True)
+            filter_vehicle = st.selectbox("車種絞り込み", ["すべて", "大型トラック", "トレーラー", "中型"], index=0)
         
         matched_routes = []
         for r in st.session_state.routes:
@@ -536,14 +717,13 @@ else:
             vehicle_match = (filter_vehicle == "すべて" or filter_vehicle in r["allowed_vehicles"])
             current_st_label = "投稿済み" if r.get("post_status", "posted") == "posted" else "投稿したい"
             st_match = (filter_status == "すべて" or filter_status == current_st_label)
-            
             if reg_match and sea_match and orig_match and dest_match and vehicle_match and st_match:
                 matched_routes.append(r)
                     
         st.markdown(f"**表示中：{len(matched_routes)}件**")
         
         if not matched_routes:
-            st.info(f"「{region_choice}」にはまだ該当するルートがありません。「➕ ルート登録」を開くと、最初から「{region_choice}」が選ばれた状態で投稿できます。")
+            st.info(f"「{region_choice}」にはまだ該当するルートがありません。「➕ ルート登録」から投稿できます。")
         
         for r in matched_routes:
             is_posted = r.get("post_status", "posted") == "posted"
@@ -563,6 +743,17 @@ else:
                 st.caption(f"適合車種: {', '.join(r['allowed_vehicles'])} ｜ 投稿/作成: {r['author_name']} ({r['created_at']})")
                 st.markdown(f"**⏰ 時間・天候条件:** {r['time_cond']}")
                 st.info(f"**📝 現場メモ:**\n{r['memo']}")
+
+                if r.get("waypoints"):
+                    with st.expander(f"📍 経由地ジオフェンス設定（{len(r['waypoints'])}箇所）"):
+                        for i, wp in enumerate(r["waypoints"]):
+                            st.write(
+                                f"- **経由地{i+1}**: `{wp.get('point','')}` ｜ "
+                                f"アラート: **{'ON' if wp.get('alert_enabled', True) else 'OFF'}** ｜ "
+                                f"距離: **{wp.get('radius_m', 300)}m**"
+                            )
+                            if wp.get("voice_memo"):
+                                st.caption(f"  読み上げ: {wp['voice_memo']}")
                 
                 if is_posted and (r["origin"].strip() and r["destination"].strip()):
                     gmap_url = generate_google_maps_url(r["origin"], r["destination"], r["waypoints"])
@@ -572,8 +763,9 @@ else:
                         type="primary",
                         use_container_width=True
                     )
+                    render_geofence_runner(r["id"], r["title"], r.get("waypoints", []))
                 else:
-                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。知見がある場合は「➕ ルート登録」から本登録してください。")
+                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。")
                 
                 with st.expander("🚨 このルートの誤情報・通行不可を通報する"):
                     report_reason = st.text_input("理由（例：工事で高さ制限ができた、大型進入禁止になった）", key=f"rep_{r['id']}")
@@ -586,10 +778,10 @@ else:
                             "reason": report_reason,
                             "time": datetime.now().strftime("%Y-%m-%d %H:%M")
                         })
-                        st.success("通報を受け付けました。管理者が確認し必要に応じて非公開化します。")
+                        st.success("通報を受け付けました。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録
+    # 画面3：推奨ルート登録（ピン別ジオフェンス設定付き）
     # ------------------------------------------
     elif current_menu == "add":
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
@@ -603,12 +795,7 @@ else:
                 ["投稿済み（青：推奨ルートとして公開）", "投稿したい（オレンジ：未登録・情報募集枠）"],
                 horizontal=True
             )
-            r_region = st.selectbox(
-                "投稿先の地域",
-                REGIONS[1:],
-                index=default_reg_idx,
-                format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）"
-            )
+            r_region = st.selectbox("投稿先の地域", REGIONS[1:], index=default_reg_idx, format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）")
             r_season = st.selectbox("季節別", SEASONS[1:], index=0)
             r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）")
             r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース")
@@ -616,9 +803,21 @@ else:
             r_vehicles = st.multiselect("通行可能な適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"])
             r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
             r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
-            st.markdown("**経由地（スマホのGoogleマップでPINを立ててコピーした緯度,経度を貼り付け）**")
-            wp1 = st.text_input("経由地1（通過順1番目・緯度,経度）", placeholder="例: 35.5450,139.6850")
-            wp2 = st.text_input("経由地2（通過順2番目・必要な場合のみ）", placeholder="例: 35.4920,139.5820")
+
+            st.markdown("**経由地1（ジオフェンス音声案内設定）**")
+            wp1 = st.text_input("経由地1（緯度,経度）", placeholder="例: 35.5450,139.6850")
+            c1_a, c1_b = st.columns([1, 2])
+            wp1_alert = c1_a.checkbox("経由地1 アラートON", value=True)
+            wp1_radius = c1_b.number_input("経由地1 通知距離 (m)", min_value=50, max_value=3000, value=300, step=50)
+            wp1_voice = st.text_input("経由地1 読み上げメモ", placeholder="例: まもなく合流。左車線注意。")
+
+            st.markdown("**経由地2（ジオフェンス音声案内設定・任意）**")
+            wp2 = st.text_input("経由地2（緯度,経度）", placeholder="例: 35.4920,139.5820")
+            c2_a, c2_b = st.columns([1, 2])
+            wp2_alert = c2_a.checkbox("経由地2 アラートON", value=True)
+            wp2_radius = c2_b.number_input("経由地2 通知距離 (m)", min_value=50, max_value=3000, value=300, step=50)
+            wp2_voice = st.text_input("経由地2 読み上げメモ", placeholder="例: 低いガード下あり。注意。")
+
             r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：〇〇交差点の左折は縁石に乗り上げやすいので大回り推奨。")
             
             if st.form_submit_button("検索一覧に反映する", use_container_width=True):
@@ -628,9 +827,21 @@ else:
                     status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
                     waypoints_list = []
                     if wp1.strip():
-                        waypoints_list.append({"point": wp1.strip(), "memo": "指定経由地1"})
+                        waypoints_list.append({
+                            "point": wp1.strip(),
+                            "memo": "指定経由地1",
+                            "alert_enabled": wp1_alert,
+                            "radius_m": int(wp1_radius),
+                            "voice_memo": wp1_voice.strip() or "経由地1に接近しました。"
+                        })
                     if wp2.strip():
-                        waypoints_list.append({"point": wp2.strip(), "memo": "指定経由地2"})
+                        waypoints_list.append({
+                            "point": wp2.strip(),
+                            "memo": "指定経由地2",
+                            "alert_enabled": wp2_alert,
+                            "radius_m": int(wp2_radius),
+                            "voice_memo": wp2_voice.strip() or "経由地2に接近しました。"
+                        })
                         
                     st.session_state.routes.append({
                         "id": f"rt_{str(uuid.uuid4())[:6]}",
@@ -651,7 +862,7 @@ else:
                         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
                     st.session_state.selected_region = r_region
-                    st.success(f"「{r_region}」の画面に登録しました！「🔍 ルート検索」で確認できます。")
+                    st.success(f"「{r_region}」に登録しました！")
 
     # ------------------------------------------
     # 画面4：渋滞・通行止め報告
@@ -661,7 +872,7 @@ else:
         with st.form("alert_form"):
             a_type = st.radio("種別", ["🚗 渋滞", "⛔ 通行止め", "💥 事故", "🚧 車線規制", "❄️ 路面・天候注意"], horizontal=True)
             a_loc = st.text_input("発生場所", placeholder="例：東名下り 厚木IC手前 2km付近")
-            a_desc = st.text_area("状況メモ", placeholder="例：大型車の故障で左車線規制中。通過に20分程度かかります。")
+            a_desc = st.text_area("状況メモ", placeholder="例：大型車の故障で左車線規制中。")
             expire_hours = st.selectbox("自動消去までの有効期限", [1, 2, 3, 6, 12], index=2, format_func=lambda x: f"{x}時間後に自動で非表示にする")
             
             if st.form_submit_button("🚨 仲間にアラートを共有する", use_container_width=True):
@@ -694,13 +905,12 @@ else:
     elif current_menu == "guide":
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
-        ### 1. 地図から地域を選ぶ方法
-        * 「🔍 ルート検索」の日本列島マップ内の地域（北日本／東日本／中日本／西日本／南日本）を直接タップしても、下のボタンを押しても地域が切り替わります。
+        ### 1. 接近音声案内（ジオフェンス）の使い方
+        * 「🔍 ルート検索」のルートカード内にある **「🚦 走行モード開始」** を押すと、音声再生の許可と画面スリープ防止（対応ブラウザ）を試行し、GPS連続監視が始まります。
+        * アラートONのピンに設定距離（既定300m）以内に入ると日本語で読み上げ、設定距離＋100m離れるまで再通知しません。
 
-        ### 2. Googleマップから「経由地（緯度,経度）」を取る手順
-        1. Googleマップで通らせたい道路や交差点を**長押し**して赤いピンを立てます。
-        2. 下のメニューを引き上げ、`35.5450..., 139.6850...` の数字をコピーします。
-        3. 「➕ ルート登録」の経由地欄に貼り付けて公開します。
+        ### 2. 注意点
+        * ブラウザ仕様上、画面を完全にロックしたり別アプリへ完全退避したりするとGPS監視やWake Lockが停止することがあります。
         """)
 
     # ------------------------------------------
