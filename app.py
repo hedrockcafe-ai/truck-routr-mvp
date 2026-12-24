@@ -677,7 +677,7 @@ else:
         
         st.markdown(
             '<span class="status-posted">🔵 投稿済みルート</span> ：Googleマップ案内可能　'
-            '<span class="status-wanted">🟠 投稿したいルート</span> ：未登録・情報募集枠',
+            '<span class="status-wanted">🟠 投稿したいルート</span> ：仮ルート確認・情報募集枠',
             unsafe_allow_html=True
         )
         
@@ -709,6 +709,10 @@ else:
         
         for r in matched_routes:
             is_posted = r.get("post_status", "posted") == "posted"
+            has_route_endpoints = (
+                r["origin"].strip() not in ("", "未指定")
+                and r["destination"].strip() not in ("", "未指定")
+            )
             with st.container(border=True):
                 if is_posted:
                     st.markdown('<span class="status-posted">🔵 投稿済みルート</span>', unsafe_allow_html=True)
@@ -737,7 +741,7 @@ else:
                             if wp.get("voice_memo"):
                                 st.caption(f"  読み上げ: {wp['voice_memo']}")
                 
-                if is_posted and (r["origin"].strip() and r["destination"].strip()):
+                if is_posted and has_route_endpoints:
                     gmap_url = generate_google_maps_url(r["origin"], r["destination"], r["waypoints"])
                     st.link_button(
                         f"🗺️ Googleマップで案内開始（経由地 {len(r['waypoints'])}箇所セット済）",
@@ -746,8 +750,19 @@ else:
                         use_container_width=True
                     )
                     render_geofence_runner(r["id"], r["title"], r.get("waypoints", []))
+                elif not is_posted:
+                    st.warning("このルートは「投稿したい（情報募集・下書き）」枠です。")
+                    if has_route_endpoints:
+                        gmap_url = generate_google_maps_url(r["origin"], r["destination"], r["waypoints"])
+                        st.link_button(
+                            f"🗺️ 仮ルートをGoogleマップで確認（経由地 {len(r['waypoints'])}箇所）",
+                            url=gmap_url,
+                            use_container_width=True
+                        )
+                    if r.get("waypoints"):
+                        render_geofence_runner(r["id"], r["title"], r.get("waypoints", []))
                 else:
-                    st.warning("このルートはまだ登録前（「投稿したい」枠）です。")
+                    st.info("出発地・目的地が未入力のため、Googleマップ案内は待機中です。")
                 
                 with st.expander("🚨 このルートの誤情報・通行不可を通報する"):
                     report_reason = st.text_input("理由（例：工事で高さ制限ができた、大型進入禁止になった）", key=f"rep_{r['id']}")
