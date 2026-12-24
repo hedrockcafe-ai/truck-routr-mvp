@@ -124,13 +124,6 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
     text-align: center;
     line-height: 1.15;
     padding: 2px;
-    text-decoration: none !important;
-    cursor: pointer;
-    transition: transform 0.1s ease, opacity 0.1s ease;
-}
-.jp-cell:hover {
-    opacity: 0.9;
-    transform: scale(1.03);
 }
 .region-header-box {
     background-color: #f8fafc;
@@ -175,6 +168,87 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
 """, unsafe_allow_html=True)
 
 # ==========================================
+# セッション状態の安全な初期化（欠損時のみ補完）
+# ==========================================
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
+if "consents" not in st.session_state:
+    st.session_state.consents = []
+if "moderation_logs" not in st.session_state:
+    st.session_state.moderation_logs = []
+if "selected_region" not in st.session_state:
+    st.session_state.selected_region = "東日本"
+if "active_menu" not in st.session_state:
+    st.session_state.active_menu = "search"
+if "last_added_region" not in st.session_state:
+    st.session_state.last_added_region = None
+if "routes" not in st.session_state:
+    st.session_state.routes = [
+        {
+            "id": "rt_001",
+            "post_status": "posted",
+            "region": "東日本",
+            "season": "通年",
+            "title": "大井ふ頭〜横浜町田IC（低架下回避・大型推奨）",
+            "origin": "東京港 大井ふ頭",
+            "destination": "東名 横浜町田IC",
+            "allowed_vehicles": ["大型トラック", "トレーラー", "中型"],
+            "tags": ["旋回余裕あり", "低架下なし", "全線2車線以上"],
+            "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
+            "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
+            "waypoints": [
+                {
+                    "point": "35.5450,139.6850",
+                    "memo": "大師JCT付近通過",
+                    "alert_enabled": True,
+                    "radius_m": 300,
+                    "voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
+                },
+                {
+                    "point": "35.4920,139.5820",
+                    "memo": "保土ヶ谷バイパス合流",
+                    "alert_enabled": True,
+                    "radius_m": 300,
+                    "voice_memo": "保土ヶ谷バイパス合流地点に接近しています。"
+                }
+            ],
+            "author_name": "千葉の4軸乗り",
+            "is_active": True,
+            "moderation_status": "approved",
+            "created_at": "2026-12-10 14:00"
+        },
+        {
+            "id": "rt_002",
+            "post_status": "wanted",
+            "region": "中日本",
+            "season": "冬",
+            "title": "【情報募集】中央道・関越〜長野方面の冬場チェーン着脱＆迂回ルート",
+            "origin": "八王子IC付近",
+            "destination": "長野IC付近",
+            "allowed_vehicles": ["大型トラック", "トレーラー"],
+            "tags": ["冬期注意", "大型待機場所あり"],
+            "time_cond": "12月〜3月の降雪・凍結時",
+            "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
+            "waypoints": [],
+            "author_name": "リクエスト枠",
+            "is_active": True,
+            "moderation_status": "approved",
+            "created_at": "2026-12-15 09:30"
+        }
+    ]
+if "alerts" not in st.session_state:
+    st.session_state.alerts = [
+        {
+            "id": "al_001",
+            "type": "💥 事故",
+            "location": "国道357号 西行き 辰巳付近",
+            "description": "大型車同士の接触事故で左2車線規制。通過に40分以上ロス。",
+            "expires_at": datetime.now() + timedelta(hours=2),
+            "reporter": "湾岸の海コン乗り"
+        }
+    ]
+
+# ==========================================
 # イラスト・日本列島マップ描画関数
 # ==========================================
 def render_truck_hero():
@@ -196,41 +270,31 @@ def render_japan_map_grid(selected_region, counts_map):
             return f"background:{REGION_COLORS[reg]}; color:#ffffff; border:2.5px solid #0f172a;"
         return "background:#dbeafe; color:#1e293b; border:1.5px solid #93c5fd;"
 
-    def link_for(reg):
-        return f"?region={urllib.parse.quote(reg)}"
-
     html = f"""
     <div class="jp-map-wrap">
-        <div class="jp-map-title">🗾 日本列島エリアマップ（地図内の地域または下のボタンをタップ）</div>
+        <div class="jp-map-title">🗾 日本列島エリアマップ（下のボタンで地域を選択）</div>
         <div class="jp-grid">
-            <a class="jp-cell" href="{link_for('北日本')}" target="_self"
-               style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
+            <div class="jp-cell" style="grid-column: 5 / 7; grid-row: 1 / 2; {style_for('北日本')}">
                 北海道<br>({counts_map['北日本']}件)
-            </a>
-            <a class="jp-cell" href="{link_for('北日本')}" target="_self"
-               style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 5 / 6; grid-row: 2 / 3; {style_for('北日本')}">
                 北日本<br>東北
-            </a>
-            <a class="jp-cell" href="{link_for('東日本')}" target="_self"
-               style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 4 / 6; grid-row: 3 / 4; {style_for('東日本')}">
                 東日本 ({counts_map['東日本']}件)<br>関東・甲信越
-            </a>
-            <a class="jp-cell" href="{link_for('中日本')}" target="_self"
-               style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 3 / 4; grid-row: 2 / 4; {style_for('中日本')}">
                 中日本<br>({counts_map['中日本']}件)<br>東海・北陸
-            </a>
-            <a class="jp-cell" href="{link_for('西日本')}" target="_self"
-               style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 2 / 3; grid-row: 2 / 4; {style_for('西日本')}">
                 西日本<br>({counts_map['西日本']}件)<br>近畿・中四国
-            </a>
-            <a class="jp-cell" href="{link_for('南日本')}" target="_self"
-               style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 3 / 4; {style_for('南日本')}">
                 南日本<br>({counts_map['南日本']}件)<br>九州
-            </a>
-            <a class="jp-cell" href="{link_for('南日本')}" target="_self"
-               style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
+            </div>
+            <div class="jp-cell" style="grid-column: 1 / 2; grid-row: 4 / 5; {style_for('南日本')}">
                 沖縄
-            </a>
+            </div>
         </div>
     </div>
     """
@@ -298,7 +362,7 @@ def render_geofence_runner(route_id, route_title, waypoints):
 
     <script>
     const GF_PINS = {pins_json};
-    const RESET_MARGIN_M = 100; // 通知距離 + 100m 離れるまで再通知しない
+    const RESET_MARGIN_M = 100;
     let watchId = null;
     let wakeLock = null;
     let notifiedMap = {{}};
@@ -428,88 +492,6 @@ def render_geofence_runner(route_id, route_title, waypoints):
     </script>
     """
     components.html(html, height=195)
-
-# ==========================================
-# 擬似データベース初期化
-# ==========================================
-if "db_initialized" not in st.session_state:
-    st.session_state.db_initialized = True
-    st.session_state.current_user = None
-    st.session_state.consents = []
-    st.session_state.moderation_logs = []
-    st.session_state.selected_region = "東日本"
-    st.session_state.active_menu = "search"
-    
-    st.session_state.routes = [
-        {
-            "id": "rt_001",
-            "post_status": "posted",
-            "region": "東日本",
-            "season": "通年",
-            "title": "大井ふ頭〜横浜町田IC（低架下回避・大型推奨）",
-            "origin": "東京港 大井ふ頭",
-            "destination": "東名 横浜町田IC",
-            "allowed_vehicles": ["大型トラック", "トレーラー", "中型"],
-            "tags": ["旋回余裕あり", "低架下なし", "全線2車線以上"],
-            "time_cond": "24時間OK（ただし平日朝7-9時は混み合う）",
-            "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
-            "waypoints": [
-                {
-                    "point": "35.5450,139.6850",
-                    "memo": "大師JCT付近通過",
-                    "alert_enabled": True,
-                    "radius_m": 300,
-                    "voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
-                },
-                {
-                    "point": "35.4920,139.5820",
-                    "memo": "保土ヶ谷バイパス合流",
-                    "alert_enabled": True,
-                    "radius_m": 300,
-                    "voice_memo": "保土ヶ谷バイパス合流地点に接近しています。"
-                }
-            ],
-            "author_name": "千葉の4軸乗り",
-            "is_active": True,
-            "moderation_status": "approved",
-            "created_at": "2026-12-10 14:00"
-        },
-        {
-            "id": "rt_002",
-            "post_status": "wanted",
-            "region": "中日本",
-            "season": "冬",
-            "title": "【情報募集】中央道・関越〜長野方面の冬場チェーン着脱＆迂回ルート",
-            "origin": "八王子IC付近",
-            "destination": "長野IC付近",
-            "allowed_vehicles": ["大型トラック", "トレーラー"],
-            "tags": ["冬期注意", "大型待機場所あり"],
-            "time_cond": "12月〜3月の降雪・凍結時",
-            "memo": "まだ未登録の募集枠です。積雪時に安全な待機場所や迂回ルートをご存知の方は「➕ ルート登録」から投稿してください！",
-            "waypoints": [],
-            "author_name": "リクエスト枠",
-            "is_active": True,
-            "moderation_status": "approved",
-            "created_at": "2026-12-15 09:30"
-        }
-    ]
-    
-    st.session_state.alerts = [
-        {
-            "id": "al_001",
-            "type": "💥 事故",
-            "location": "国道357号 西行き 辰巳付近",
-            "description": "大型車同士の接触事故で左2車線規制。通過に40分以上ロス。",
-            "expires_at": datetime.now() + timedelta(hours=2),
-            "reporter": "湾岸の海コン乗り"
-        }
-    ]
-
-if "region" in st.query_params:
-    q_reg = st.query_params["region"]
-    if q_reg in REGIONS:
-        st.session_state.selected_region = q_reg
-    del st.query_params["region"]
 
 # ==========================================
 # コアロジック関数
@@ -862,7 +844,14 @@ else:
                         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
                     st.session_state.selected_region = r_region
+                    st.session_state.last_added_region = r_region
                     st.success(f"「{r_region}」に登録しました！")
+
+        if st.session_state.last_added_region:
+            if st.button(f"🔍 「{st.session_state.last_added_region}」の検索一覧で確認する", type="primary", use_container_width=True):
+                st.session_state.selected_region = st.session_state.last_added_region
+                st.session_state.active_menu = "search"
+                st.rerun()
 
     # ------------------------------------------
     # 画面4：渋滞・通行止め報告
@@ -910,7 +899,7 @@ else:
         * アラートONのピンに設定距離（既定300m）以内に入ると日本語で読み上げ、設定距離＋100m離れるまで再通知しません。
 
         ### 2. 注意点
-        * ブラウザ仕様上、画面を完全にロックしたり別アプリへ完全退避したりするとGPS監視やWake Lockが停止することがあります。
+        * 現在のテスト版は一時メモリ保存のため、通信切り替えや長時間の中断でセッションが切れるとログイン画面に戻ることがあります。
         """)
 
     # ------------------------------------------
