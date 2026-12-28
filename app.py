@@ -68,22 +68,6 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
     display: inline-block;
     margin-bottom: 6px;
 }
-.pc-top-right-box {
-    background-color: #f4f6f9;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #475569;
-    border-radius: 8px;
-    padding: 8px 10px;
-    font-size: 11px;
-    color: #334155;
-    line-height: 1.45;
-}
-.pc-top-right-title {
-    font-weight: bold;
-    color: #0f172a;
-    margin-bottom: 3px;
-    font-size: 12px;
-}
 .truck-hero-card {
     background: linear-gradient(135deg, #e0f2fe 0%, #f8fafc 60%, #fef3c7 100%);
     border: 1px solid #bae6fd;
@@ -172,6 +156,8 @@ html, body, [class*="css"], .stApp, button, input, select, textarea {
 # ==========================================
 if "current_user" not in st.session_state:
     st.session_state.current_user = None
+if "show_admin_login" not in st.session_state:
+    st.session_state.show_admin_login = False
 if "consents" not in st.session_state:
     st.session_state.consents = []
 if "moderation_logs" not in st.session_state:
@@ -520,23 +506,50 @@ def count_routes_by_region(region_name):
     return len([r for r in active if r.get("region") == region_name])
 
 # ==========================================
-# ヘッダー
+# ヘッダー（左：タイトル／右上：小さな「管理者」ボタン）
 # ==========================================
-col_left, col_right = st.columns([3, 2])
+col_left, col_right = st.columns([4, 1])
 
 with col_left:
     st.markdown('<span class="mobile-badge">📱 すべてスマホ1台で完結</span>', unsafe_allow_html=True)
     st.markdown("### 🚚 大型車・安全ルート共有")
 
 with col_right:
-    st.markdown("""
-    <div class="pc-top-right-box">
-        <div class="pc-top-right-title">💻 PCでの操作（右上配置）</div>
-        ・Googleマップ右クリック（Mac2本指）で座標コピー<br>
-        ・登録/検索はスマホと同じ画面で操作可能<br>
-        ・実走行のナビ案内はスマホ推奨
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+    if st.session_state.current_user is None:
+        if st.button("🔧 管理者", key="top_admin_btn", use_container_width=True):
+            st.session_state.show_admin_login = not st.session_state.show_admin_login
+            st.rerun()
+    else:
+        if st.button("🔧 管理", key="top_admin_btn_in", use_container_width=True):
+            st.session_state.active_menu = "mypage"
+            st.rerun()
+
+# 管理者ログインパネル（右上ボタン押下時に展開）
+if st.session_state.current_user is None and st.session_state.show_admin_login:
+    with st.container(border=True):
+        st.markdown("**🔧 管理者ログイン**")
+        admin_pass = st.text_input("管理者コード", type="password", placeholder="デモ用: ADMIN2026", key="admin_pass_input")
+        c_adm1, c_adm2 = st.columns(2)
+        with c_adm1:
+            if st.button("管理者として入る", type="primary", use_container_width=True):
+                if admin_pass == "ADMIN2026":
+                    st.session_state.current_user = {
+                        "id": "admin_001",
+                        "email": "admin@local",
+                        "display_name": "管理者",
+                        "vehicle_type": "大型トラック",
+                        "role": "admin"
+                    }
+                    st.session_state.show_admin_login = False
+                    st.session_state.active_menu = "mypage"
+                    st.rerun()
+                else:
+                    st.error("管理者コードが違います。（デモ用: ADMIN2026）")
+        with c_adm2:
+            if st.button("閉じる", use_container_width=True):
+                st.session_state.show_admin_login = False
+                st.rerun()
 
 st.markdown(
     '<div class="safety-banner">⚠️ 運転中の画面操作・注視は法律で禁止されています。<br>必ず安全な場所に停車してから操作してください。</div>',
