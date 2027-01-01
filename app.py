@@ -168,6 +168,69 @@ if "active_menu" not in st.session_state:
     st.session_state.active_menu = "search"
 if "last_added_region" not in st.session_state:
     st.session_state.last_added_region = None
+if "draft_waypoints" not in st.session_state:
+    st.session_state.draft_waypoints = []
+
+if "location_master" not in st.session_state:
+    st.session_state.location_master = [
+        {
+            "id": "loc_001",
+            "region": "北日本",
+            "name": "東北道 菅生PA付近（大型待機）",
+            "point": "38.1740,140.7620",
+            "default_radius_m": 400,
+            "default_voice_memo": "菅生パーキングエリア付近です。休憩・待機ポイントに接近しています。"
+        },
+        {
+            "id": "loc_002",
+            "region": "東日本",
+            "name": "首都高 大師JCT付近（車線注意）",
+            "point": "35.5450,139.6850",
+            "default_radius_m": 300,
+            "default_voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
+        },
+        {
+            "id": "loc_003",
+            "region": "東日本",
+            "name": "保土ヶ谷バイパス 合流付近",
+            "point": "35.4920,139.5820",
+            "default_radius_m": 300,
+            "default_voice_memo": "保土ヶ谷バイパス合流地点に接近しています。"
+        },
+        {
+            "id": "loc_004",
+            "region": "東日本",
+            "name": "圏央道 八王子JCT付近",
+            "point": "35.6760,139.2980",
+            "default_radius_m": 400,
+            "default_voice_memo": "八王子ジャンクション付近です。分岐表示を確認してください。"
+        },
+        {
+            "id": "loc_005",
+            "region": "中日本",
+            "name": "新東名 駿河湾沼津SA付近",
+            "point": "35.1540,138.8670",
+            "default_radius_m": 400,
+            "default_voice_memo": "駿河湾沼津サービスエリアに接近しています。"
+        },
+        {
+            "id": "loc_006",
+            "region": "西日本",
+            "name": "名神 吹田JCT付近",
+            "point": "34.7970,135.5330",
+            "default_radius_m": 400,
+            "default_voice_memo": "吹田ジャンクション付近です。車線選択に注意してください。"
+        },
+        {
+            "id": "loc_007",
+            "region": "南日本",
+            "name": "九州道 鳥栖JCT付近",
+            "point": "33.3680,130.5310",
+            "default_radius_m": 400,
+            "default_voice_memo": "鳥栖ジャンクション付近です。方面別レーンに注意してください。"
+        }
+    ]
+
 if "routes" not in st.session_state:
     st.session_state.routes = [
         {
@@ -184,6 +247,7 @@ if "routes" not in st.session_state:
             "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
             "waypoints": [
                 {
+                    "name": "首都高 大師JCT付近（車線注意）",
                     "point": "35.5450,139.6850",
                     "memo": "大師JCT付近通過",
                     "alert_enabled": True,
@@ -191,6 +255,7 @@ if "routes" not in st.session_state:
                     "voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
                 },
                 {
+                    "name": "保土ヶ谷バイパス 合流付近",
                     "point": "35.4920,139.5820",
                     "memo": "保土ヶ谷バイパス合流",
                     "alert_enabled": True,
@@ -310,7 +375,7 @@ def render_geofence_runner(route_id, route_title, waypoints):
             continue
         pins.append({
             "id": f"{route_id}_wp_{idx}",
-            "label": f"経由地{idx + 1}",
+            "label": wp.get("name") or f"経由地{idx + 1}",
             "lat": coords[0],
             "lng": coords[1],
             "alert_enabled": bool(wp.get("alert_enabled", True)),
@@ -525,7 +590,6 @@ with col_right:
             st.session_state.active_menu = "mypage"
             st.rerun()
 
-# 管理者ログインパネル（右上ボタン押下時に展開）
 if st.session_state.current_user is None and st.session_state.show_admin_login:
     with st.container(border=True):
         st.markdown("**🔧 管理者ログイン**")
@@ -746,8 +810,9 @@ else:
                 if r.get("waypoints"):
                     with st.expander(f"📍 経由地ジオフェンス設定（{len(r['waypoints'])}箇所）"):
                         for i, wp in enumerate(r["waypoints"]):
+                            wp_label = wp.get("name") or f"経由地{i+1}"
                             st.write(
-                                f"- **経由地{i+1}**: `{wp.get('point','')}` ｜ "
+                                f"- **{wp_label}**: `{wp.get('point','')}` ｜ "
                                 f"アラート: **{'ON' if wp.get('alert_enabled', True) else 'OFF'}** ｜ "
                                 f"距離: **{wp.get('radius_m', 300)}m**"
                             )
@@ -791,14 +856,92 @@ else:
                         st.success("通報を受け付けました。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録（ピン別ジオフェンス設定付き）
+    # 画面3：推奨ルート登録（地点マスタから複数選択可能）
     # ------------------------------------------
     elif current_menu == "add":
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
         default_reg_idx = 1
         if st.session_state.selected_region in REGIONS[1:]:
             default_reg_idx = REGIONS[1:].index(st.session_state.selected_region)
-            
+
+        # フォーム外：経由地をプルダウン選択して何箇所でも追加・削除
+        with st.container(border=True):
+            st.markdown("**📍 経由地の選択・追加（何箇所でも追加可能）**")
+            master_options = [
+                f"[{m['region']}] {m['name']} ({m['point']})"
+                for m in st.session_state.location_master
+            ]
+            selected_master_idx = st.selectbox(
+                "事前登録済みの地点から選ぶ",
+                options=list(range(len(master_options))),
+                format_func=lambda i: master_options[i],
+                key="master_wp_select"
+            )
+            if st.button("＋ 選択した地点を経由地に追加", use_container_width=True):
+                loc = st.session_state.location_master[selected_master_idx]
+                st.session_state.draft_waypoints.append({
+                    "name": loc["name"],
+                    "point": loc["point"],
+                    "memo": loc["name"],
+                    "alert_enabled": True,
+                    "radius_m": int(loc.get("default_radius_m", 300)),
+                    "voice_memo": loc.get("default_voice_memo", f"{loc['name']}に接近しました。")
+                })
+                st.rerun()
+
+            with st.expander("✏️ 地点マスタにない緯度・経度を手入力で追加"):
+                custom_name = st.text_input("地点名", placeholder="例: 〇〇IC出口手前", key="custom_wp_name")
+                custom_point = st.text_input("緯度,経度", placeholder="例: 35.6812,139.7671", key="custom_wp_point")
+                custom_voice = st.text_input("読み上げメモ", placeholder="例: 出口レーンに注意してください。", key="custom_wp_voice")
+                if st.button("手入力地点を追加", key="btn_add_custom_wp"):
+                    if parse_lat_lng(custom_point):
+                        label = custom_name.strip() or f"経由地{len(st.session_state.draft_waypoints)+1}"
+                        st.session_state.draft_waypoints.append({
+                            "name": label,
+                            "point": custom_point.strip(),
+                            "memo": label,
+                            "alert_enabled": True,
+                            "radius_m": 300,
+                            "voice_memo": custom_voice.strip() or f"{label}に接近しました。"
+                        })
+                        st.rerun()
+                    else:
+                        st.error("緯度,経度は `35.5450,139.6850` の形式で入力してください。")
+
+            if st.session_state.draft_waypoints:
+                st.markdown(f"**追加済みの経由地（{len(st.session_state.draft_waypoints)}箇所・通過順）**")
+                remove_idx = None
+                for i, wp in enumerate(st.session_state.draft_waypoints):
+                    c_info, c_del = st.columns([5, 1])
+                    with c_info:
+                        st.write(f"{i+1}. **{wp['name']}** (`{wp['point']}`)")
+                        wp["alert_enabled"] = st.checkbox(
+                            "アラートON",
+                            value=bool(wp.get("alert_enabled", True)),
+                            key=f"draft_alert_{i}"
+                        )
+                        wp["radius_m"] = int(st.number_input(
+                            "通知距離 (m)",
+                            min_value=50,
+                            max_value=3000,
+                            value=int(wp.get("radius_m", 300)),
+                            step=50,
+                            key=f"draft_rad_{i}"
+                        ))
+                        wp["voice_memo"] = st.text_input(
+                            "読み上げメモ",
+                            value=wp.get("voice_memo", ""),
+                            key=f"draft_voice_{i}"
+                        )
+                    with c_del:
+                        if st.button("🗑", key=f"del_wp_{i}"):
+                            remove_idx = i
+                if remove_idx is not None:
+                    st.session_state.draft_waypoints.pop(remove_idx)
+                    st.rerun()
+            else:
+                st.caption("まだ経由地は追加されていません。上のプルダウンから追加してください。")
+
         with st.form("add_route_form"):
             post_mode = st.radio(
                 "登録区分（検索画面での色分けに反映）",
@@ -813,21 +956,6 @@ else:
             r_vehicles = st.multiselect("通行可能な適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"])
             r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
             r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
-
-            st.markdown("**経由地1（ジオフェンス音声案内設定）**")
-            wp1 = st.text_input("経由地1（緯度,経度）", placeholder="例: 35.5450,139.6850")
-            c1_a, c1_b = st.columns([1, 2])
-            wp1_alert = c1_a.checkbox("経由地1 アラートON", value=True)
-            wp1_radius = c1_b.number_input("経由地1 通知距離 (m)", min_value=50, max_value=3000, value=300, step=50)
-            wp1_voice = st.text_input("経由地1 読み上げメモ", placeholder="例: まもなく合流。左車線注意。")
-
-            st.markdown("**経由地2（ジオフェンス音声案内設定・任意）**")
-            wp2 = st.text_input("経由地2（緯度,経度）", placeholder="例: 35.4920,139.5820")
-            c2_a, c2_b = st.columns([1, 2])
-            wp2_alert = c2_a.checkbox("経由地2 アラートON", value=True)
-            wp2_radius = c2_b.number_input("経由地2 通知距離 (m)", min_value=50, max_value=3000, value=300, step=50)
-            wp2_voice = st.text_input("経由地2 読み上げメモ", placeholder="例: 低いガード下あり。注意。")
-
             r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：〇〇交差点の左折は縁石に乗り上げやすいので大回り推奨。")
             
             if st.form_submit_button("検索一覧に反映する", use_container_width=True):
@@ -835,23 +963,7 @@ else:
                     st.error("ルート名、適合車種、現場メモは必須です。")
                 else:
                     status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
-                    waypoints_list = []
-                    if wp1.strip():
-                        waypoints_list.append({
-                            "point": wp1.strip(),
-                            "memo": "指定経由地1",
-                            "alert_enabled": wp1_alert,
-                            "radius_m": int(wp1_radius),
-                            "voice_memo": wp1_voice.strip() or "経由地1に接近しました。"
-                        })
-                    if wp2.strip():
-                        waypoints_list.append({
-                            "point": wp2.strip(),
-                            "memo": "指定経由地2",
-                            "alert_enabled": wp2_alert,
-                            "radius_m": int(wp2_radius),
-                            "voice_memo": wp2_voice.strip() or "経由地2に接近しました。"
-                        })
+                    waypoints_list = [dict(wp) for wp in st.session_state.draft_waypoints]
                         
                     st.session_state.routes.append({
                         "id": f"rt_{str(uuid.uuid4())[:6]}",
@@ -871,6 +983,7 @@ else:
                         "moderation_status": "approved",
                         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
+                    st.session_state.draft_waypoints = []
                     st.session_state.selected_region = r_region
                     st.session_state.last_added_region = r_region
                     st.success(f"「{r_region}」に登録しました！")
@@ -922,12 +1035,12 @@ else:
     elif current_menu == "guide":
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
-        ### 1. 接近音声案内（ジオフェンス）の使い方
-        * 「🔍 ルート検索」のルートカード内にある **「🚦 走行モード開始」** を押すと、音声再生の許可と画面スリープ防止（対応ブラウザ）を試行し、GPS連続監視が始まります。
-        * アラートONのピンに設定距離（既定300m）以内に入ると日本語で読み上げ、設定距離＋100m離れるまで再通知しません。
+        ### 1. 経由地を選んで登録する方法
+        * 「➕ ルート登録」のプルダウンから事前登録済みの地点を選び、**「＋ 選択した地点を経由地に追加」** を押すと何箇所でも追加できます。
+        * 追加した地点ごとに、アラートON/OFF・通知距離・読み上げメモを調整できます。
 
-        ### 2. 注意点
-        * 現在のテスト版は一時メモリ保存のため、通信切り替えや長時間の中断でセッションが切れるとログイン画面に戻ることがあります。
+        ### 2. 接近音声案内（ジオフェンス）の使い方
+        * 「🔍 ルート検索」のルートカード内にある **「🚦 走行モード開始」** を押すと、音声再生の許可と画面スリープ防止（対応ブラウザ）を試行し、GPS連続監視が始まります。
         """)
 
     # ------------------------------------------
@@ -939,6 +1052,29 @@ else:
         if st.button("ログアウト"):
             st.session_state.current_user = None
             st.rerun()
+
+        st.divider()
+        st.subheader("📍 地点マスタ（経由地プリセット）の追加")
+        with st.form("add_master_loc_form"):
+            m_region = st.selectbox("地域", REGIONS[1:], index=1)
+            m_name = st.text_input("地点名", placeholder="例: 千葉北IC 入口付近")
+            m_point = st.text_input("緯度,経度", placeholder="例: 35.6750,140.1320")
+            m_radius = st.number_input("既定の通知距離 (m)", min_value=50, max_value=3000, value=300, step=50)
+            m_voice = st.text_input("既定の読み上げメモ", placeholder="例: 千葉北IC入口に接近しています。")
+            if st.form_submit_button("地点マスタに追加", use_container_width=True):
+                if m_name.strip() and parse_lat_lng(m_point):
+                    st.session_state.location_master.append({
+                        "id": f"loc_{str(uuid.uuid4())[:6]}",
+                        "region": m_region,
+                        "name": m_name.strip(),
+                        "point": m_point.strip(),
+                        "default_radius_m": int(m_radius),
+                        "default_voice_memo": m_voice.strip() or f"{m_name.strip()}に接近しました。"
+                    })
+                    st.success("地点マスタに追加しました！")
+                    st.rerun()
+                else:
+                    st.error("地点名と正しい緯度,経度（例: 35.6750,140.1320）を入力してください。")
 
         st.divider()
         st.subheader("🛡️ 管理者メニュー（UGC・安全管理）")
