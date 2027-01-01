@@ -168,8 +168,6 @@ if "active_menu" not in st.session_state:
     st.session_state.active_menu = "search"
 if "last_added_region" not in st.session_state:
     st.session_state.last_added_region = None
-if "draft_waypoints" not in st.session_state:
-    st.session_state.draft_waypoints = []
 
 if "routes" not in st.session_state:
     st.session_state.routes = [
@@ -324,7 +322,6 @@ def render_geofence_runner(route_id, route_title, waypoints):
         })
 
     if not pins:
-        st.caption("※有効な緯度,経度ピンがないため、音声ジオフェンスは待機中です。")
         return
 
     pins_json = json.dumps(pins, ensure_ascii=False)
@@ -509,27 +506,6 @@ def count_routes_by_region(region_name):
     if region_name == "すべて":
         return len(active)
     return len([r for r in active if r.get("region") == region_name])
-
-def collect_existing_waypoints():
-    """既存ルートに登録済みの経由地を重複なしで集める"""
-    seen = set()
-    items = []
-    for r in st.session_state.routes:
-        for wp in r.get("waypoints", []):
-            pt = wp.get("point", "").strip()
-            if not pt:
-                continue
-            name = (wp.get("name") or wp.get("memo") or pt).strip()
-            key = (name, pt)
-            if key not in seen:
-                seen.add(key)
-                items.append({
-                    "name": name,
-                    "point": pt,
-                    "radius_m": int(wp.get("radius_m", 300) or 300),
-                    "voice_memo": wp.get("voice_memo") or wp.get("memo") or f"{name}に接近しました。"
-                })
-    return items
 
 # ==========================================
 # ヘッダー（左：タイトル／右上：小さな「管理者」ボタン）
@@ -817,7 +793,7 @@ else:
                         st.success("通報を受け付けました。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録（出発地と目的地の間に経由地追加）
+    # 画面3：推奨ルート登録（シンプル版・経由地選択なし）
     # ------------------------------------------
     elif current_menu == "add":
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
@@ -825,133 +801,56 @@ else:
         if st.session_state.selected_region in REGIONS[1:]:
             default_reg_idx = REGIONS[1:].index(st.session_state.selected_region)
 
-        post_mode = st.radio(
-            "登録区分（検索画面での色分けに反映）",
-            ["投稿済み（青：推奨ルートとして公開）", "投稿したい（オレンジ：未登録・情報募集枠）"],
-            horizontal=True,
-            key="add_post_mode"
-        )
-        r_region = st.selectbox(
-            "投稿先の地域",
-            REGIONS[1:],
-            index=default_reg_idx,
-            format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）",
-            key="add_region"
-        )
-        r_season = st.selectbox("季節別", SEASONS[1:], index=0, key="add_season")
-        r_title = st.text_input("ルート名", placeholder="例：〇〇IC〜△△物流センター（住宅街回避ルート）", key="add_title")
-        r_orig = st.text_input("出発地（住所・施設名・IC名）", placeholder="例: 千葉県千葉市 千葉ベース", key="add_orig")
+        with st.form("add_route_form"):
+            post_mode = st.radio(
+                "登録区分",
+                ["投稿済み（青：推奨ルート）", "投稿したい（オレンジ：情報募集）"],
+                horizontal=True
+            )
+            r_region = st.selectbox(
+                "投稿先の地域",
+                REGIONS[1:],
+                index=default_reg_idx,
+                format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）"
+            )
+            r_title = st.text_input("ルート名（必須）", placeholder="例：〇〇IC〜△△物流センター")
+            r_orig = st.text_input("出発地", placeholder="例: 千葉県千葉市 千葉ベース")
+            r_dest = st.text_input("目的地", placeholder="例: 東京都八王子市 八王子IC")
+            r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：左折は縁石に注意。夜間が走りやすい。")
 
-        # 出発地と目的地の間：経由地の選択・追加（何箇所でも追加可能）
-        with st.container(border=True):
-            st.markdown("**📍 経由地の選択・追加（何箇所でも追加可能）**")
-            existing_wps = collect_existing_waypoints()
-            if existing_wps:
-                wp_options = [f"{item['name']} ({item['point']})" for item in existing_wps]
-                sel_idx = st.selectbox(
-                    "経由地を選択",
-                    options=list(range(len(wp_options))),
-                    format_func=lambda i: wp_options[i],
-                    key="select_existing_wp"
-                )
-                if st.button("＋ 選択した地点を経由地に追加", use_container_width=True, key="btn_add_selected_wp"):
-                    item = existing_wps[sel_idx]
-                    st.session_state.draft_waypoints.append({
-                        "name": item["name"],
-                        "point": item["point"],
-                        "memo": item["name"],
-                        "alert_enabled": True,
-                        "radius_m": item["radius_m"],
-                        "voice_memo": item["voice_memo"]
+            with st.expander("⚙️ 季節・車種・タグ・時間帯（任意）", expanded=False):
+                r_season = st.selectbox("季節別", SEASONS[1:], index=0)
+                r_vehicles = st.multiselect("適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"])
+                r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
+                r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
+
+            if st.form_submit_button("検索一覧に反映する", type="primary", use_container_width=True):
+                vehicles_final = r_vehicles if r_vehicles else ["大型トラック"]
+                if not r_title.strip() or not r_memo.strip():
+                    st.error("ルート名と現場メモは必須です。")
+                else:
+                    status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
+                    st.session_state.routes.append({
+                        "id": f"rt_{str(uuid.uuid4())[:6]}",
+                        "post_status": status_code,
+                        "region": r_region,
+                        "season": r_season,
+                        "title": r_title.strip(),
+                        "origin": r_orig.strip() if r_orig.strip() else "未指定",
+                        "destination": r_dest.strip() if r_dest.strip() else "未指定",
+                        "allowed_vehicles": vehicles_final,
+                        "tags": r_tags,
+                        "time_cond": r_time,
+                        "memo": r_memo.strip(),
+                        "waypoints": [],
+                        "author_name": user["display_name"],
+                        "is_active": True,
+                        "moderation_status": "approved",
+                        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
                     })
-                    st.rerun()
-
-            with st.expander("✏️ 緯度・経度を手入力して経由地に追加"):
-                custom_name = st.text_input("地点名", placeholder="例: 〇〇IC出口手前", key="custom_wp_name")
-                custom_point = st.text_input("緯度,経度", placeholder="例: 35.6812,139.7671", key="custom_wp_point")
-                custom_voice = st.text_input("読み上げメモ", placeholder="例: 出口レーンに注意してください。", key="custom_wp_voice")
-                if st.button("手入力地点を経由地に追加", key="btn_add_custom_wp"):
-                    if parse_lat_lng(custom_point):
-                        label = custom_name.strip() or f"経由地{len(st.session_state.draft_waypoints)+1}"
-                        st.session_state.draft_waypoints.append({
-                            "name": label,
-                            "point": custom_point.strip(),
-                            "memo": label,
-                            "alert_enabled": True,
-                            "radius_m": 300,
-                            "voice_memo": custom_voice.strip() or f"{label}に接近しました。"
-                        })
-                        st.rerun()
-                    else:
-                        st.error("緯度,経度は `35.5450,139.6850` の形式で入力してください。")
-
-            if st.session_state.draft_waypoints:
-                st.markdown(f"**追加済みの経由地（{len(st.session_state.draft_waypoints)}箇所・通過順）**")
-                remove_idx = None
-                for i, wp in enumerate(st.session_state.draft_waypoints):
-                    c_info, c_del = st.columns([5, 1])
-                    with c_info:
-                        st.write(f"{i+1}. **{wp['name']}** (`{wp['point']}`)")
-                        wp["alert_enabled"] = st.checkbox(
-                            "アラートON",
-                            value=bool(wp.get("alert_enabled", True)),
-                            key=f"draft_alert_{i}"
-                        )
-                        wp["radius_m"] = int(st.number_input(
-                            "通知距離 (m)",
-                            min_value=50,
-                            max_value=3000,
-                            value=int(wp.get("radius_m", 300)),
-                            step=50,
-                            key=f"draft_rad_{i}"
-                        ))
-                        wp["voice_memo"] = st.text_input(
-                            "読み上げメモ",
-                            value=wp.get("voice_memo", ""),
-                            key=f"draft_voice_{i}"
-                        )
-                    with c_del:
-                        if st.button("🗑", key=f"del_wp_{i}"):
-                            remove_idx = i
-                if remove_idx is not None:
-                    st.session_state.draft_waypoints.pop(remove_idx)
-                    st.rerun()
-
-        r_dest = st.text_input("目的地（住所・施設名・IC名）", placeholder="例: 東京都八王子市 八王子IC", key="add_dest")
-        r_vehicles = st.multiselect("通行可能な適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"], key="add_vehicles")
-        r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"], key="add_tags")
-        r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）", key="add_time")
-        r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：〇〇交差点の左折は縁石に乗り上げやすいので大回り推奨。", key="add_memo")
-
-        if st.button("検索一覧に反映する", type="primary", use_container_width=True, key="btn_submit_route"):
-            if not r_title or not r_memo or not r_vehicles:
-                st.error("ルート名、適合車種、現場メモは必須です。")
-            else:
-                status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
-                waypoints_list = [dict(wp) for wp in st.session_state.draft_waypoints]
-
-                st.session_state.routes.append({
-                    "id": f"rt_{str(uuid.uuid4())[:6]}",
-                    "post_status": status_code,
-                    "region": r_region,
-                    "season": r_season,
-                    "title": r_title,
-                    "origin": r_orig.strip() if r_orig.strip() else "未指定",
-                    "destination": r_dest.strip() if r_dest.strip() else "未指定",
-                    "allowed_vehicles": r_vehicles,
-                    "tags": r_tags,
-                    "time_cond": r_time,
-                    "memo": r_memo,
-                    "waypoints": waypoints_list,
-                    "author_name": user["display_name"],
-                    "is_active": True,
-                    "moderation_status": "approved",
-                    "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
-                })
-                st.session_state.draft_waypoints = []
-                st.session_state.selected_region = r_region
-                st.session_state.last_added_region = r_region
-                st.success(f"「{r_region}」に登録しました！")
+                    st.session_state.selected_region = r_region
+                    st.session_state.last_added_region = r_region
+                    st.success(f"「{r_region}」に登録しました！")
 
         if st.session_state.last_added_region:
             if st.button(f"🔍 「{st.session_state.last_added_region}」の検索一覧で確認する", type="primary", use_container_width=True):
@@ -1000,12 +899,11 @@ else:
     elif current_menu == "guide":
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
-        ### 1. 経由地を選んで登録する方法
-        * 「➕ ルート登録」の出発地と目的地の間にあるプルダウンから経由地を選び、**「＋ 選択した地点を経由地に追加」** を押すと何箇所でも追加できます。
-        * 追加した地点ごとに、アラートON/OFF・通知距離・読み上げメモを調整できます。
+        ### 1. ルートの登録方法
+        * 「➕ ルート登録」で地域・ルート名・出発地・目的地・現場メモを入力して登録します。
 
         ### 2. 接近音声案内（ジオフェンス）の使い方
-        * 「🔍 ルート検索」のルートカード内にある **「🚦 走行モード開始」** を押すと、音声再生の許可と画面スリープ防止（対応ブラウザ）を試行し、GPS連続監視が始まります。
+        * 経由地ピンが設定されたルートでは、カード内の **「🚦 走行モード開始」** からGPS監視と音声案内を利用できます。
         """)
 
     # ------------------------------------------
