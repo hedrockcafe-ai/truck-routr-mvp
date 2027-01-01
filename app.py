@@ -168,6 +168,8 @@ if "active_menu" not in st.session_state:
     st.session_state.active_menu = "search"
 if "last_added_region" not in st.session_state:
     st.session_state.last_added_region = None
+if "extra_wp_count" not in st.session_state:
+    st.session_state.extra_wp_count = 0
 
 if "routes" not in st.session_state:
     st.session_state.routes = [
@@ -185,7 +187,7 @@ if "routes" not in st.session_state:
             "memo": "標準ナビだと環七の狭い側道に誘導されることがあるため、K7経由で保土ヶ谷バイパスへ抜けるルート。",
             "waypoints": [
                 {
-                    "name": "首都高 大師JCT付近（車線注意）",
+                    "name": "経由地1（大師JCT付近）",
                     "point": "35.5450,139.6850",
                     "memo": "大師JCT付近通過",
                     "alert_enabled": True,
@@ -193,7 +195,7 @@ if "routes" not in st.session_state:
                     "voice_memo": "まもなく大師ジャンクション付近です。車線変更に注意してください。"
                 },
                 {
-                    "name": "保土ヶ谷バイパス 合流付近",
+                    "name": "経由地2（保土ヶ谷バイパス合流）",
                     "point": "35.4920,139.5820",
                     "memo": "保土ヶ谷バイパス合流",
                     "alert_enabled": True,
@@ -793,7 +795,7 @@ else:
                         st.success("通報を受け付けました。")
 
     # ------------------------------------------
-    # 画面3：推奨ルート登録（シンプル版・経由地選択なし）
+    # 画面3：推奨ルート登録（リアルタイムで4つ目以降を増やせる）
     # ------------------------------------------
     elif current_menu == "add":
         st.subheader("ルートを登録・リクエスト（スマホ完結）")
@@ -801,56 +803,99 @@ else:
         if st.session_state.selected_region in REGIONS[1:]:
             default_reg_idx = REGIONS[1:].index(st.session_state.selected_region)
 
-        with st.form("add_route_form"):
-            post_mode = st.radio(
-                "登録区分",
-                ["投稿済み（青：推奨ルート）", "投稿したい（オレンジ：情報募集）"],
-                horizontal=True
-            )
-            r_region = st.selectbox(
-                "投稿先の地域",
-                REGIONS[1:],
-                index=default_reg_idx,
-                format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）"
-            )
-            r_title = st.text_input("ルート名（必須）", placeholder="例：〇〇IC〜△△物流センター")
-            r_orig = st.text_input("出発地", placeholder="例: 千葉県千葉市 千葉ベース")
-            r_dest = st.text_input("目的地", placeholder="例: 東京都八王子市 八王子IC")
-            r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：左折は縁石に注意。夜間が走りやすい。")
+        post_mode = st.radio(
+            "登録区分",
+            ["投稿済み（青：推奨ルート）", "投稿したい（オレンジ：情報募集）"],
+            horizontal=True,
+            key="add_post_mode"
+        )
+        r_region = st.selectbox(
+            "投稿先の地域",
+            REGIONS[1:],
+            index=default_reg_idx,
+            format_func=lambda r: f"{r}（{REGION_GUIDE[r]}）",
+            key="add_region"
+        )
+        r_title = st.text_input("ルート名（必須）", placeholder="例：〇〇IC〜△△物流センター", key="add_title")
+        r_orig = st.text_input("出発地", placeholder="例: 千葉県千葉市 千葉ベース", key="add_orig")
 
-            with st.expander("⚙️ 季節・車種・タグ・時間帯（任意）", expanded=False):
-                r_season = st.selectbox("季節別", SEASONS[1:], index=0)
-                r_vehicles = st.multiselect("適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"])
-                r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"])
-                r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）")
+        st.markdown("**📍 経由地（1〜4箇所まで標準表示・4つ入力すると5つ目以降を追加できます）**")
+        wp_inputs = []
+        for i in range(1, 5):
+            with st.expander(f"経由地{i}（緯度,経度・読み上げ設定）", expanded=(i == 1)):
+                pt = st.text_input(f"経由地{i}（緯度,経度）", placeholder="例: 35.5450,139.6850", key=f"wp_pt_{i}")
+                ca, cb = st.columns([1, 2])
+                al = ca.checkbox("アラートON", value=True, key=f"wp_al_{i}")
+                rad = cb.number_input("通知距離 (m)", min_value=50, max_value=3000, value=300, step=50, key=f"wp_rad_{i}")
+                vm = st.text_input("読み上げメモ", placeholder="例: まもなく合流。左車線注意。", key=f"wp_vm_{i}")
+                wp_inputs.append((f"経由地{i}", pt, al, rad, vm))
 
-            if st.form_submit_button("検索一覧に反映する", type="primary", use_container_width=True):
-                vehicles_final = r_vehicles if r_vehicles else ["大型トラック"]
-                if not r_title.strip() or not r_memo.strip():
-                    st.error("ルート名と現場メモは必須です。")
-                else:
-                    status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
-                    st.session_state.routes.append({
-                        "id": f"rt_{str(uuid.uuid4())[:6]}",
-                        "post_status": status_code,
-                        "region": r_region,
-                        "season": r_season,
-                        "title": r_title.strip(),
-                        "origin": r_orig.strip() if r_orig.strip() else "未指定",
-                        "destination": r_dest.strip() if r_dest.strip() else "未指定",
-                        "allowed_vehicles": vehicles_final,
-                        "tags": r_tags,
-                        "time_cond": r_time,
-                        "memo": r_memo.strip(),
-                        "waypoints": [],
-                        "author_name": user["display_name"],
-                        "is_active": True,
-                        "moderation_status": "approved",
-                        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
-                    })
-                    st.session_state.selected_region = r_region
-                    st.session_state.last_added_region = r_region
-                    st.success(f"「{r_region}」に登録しました！")
+        four_filled = all(item[1].strip() != "" for item in wp_inputs)
+
+        if four_filled or st.session_state.extra_wp_count > 0:
+            total_slots = max(5, 4 + st.session_state.extra_wp_count)
+            for i in range(5, total_slots + 1):
+                with st.expander(f"経由地{i}（追加枠・緯度,経度・読み上げ設定）", expanded=True):
+                    pt = st.text_input(f"経由地{i}（緯度,経度）", placeholder="例: 35.5450,139.6850", key=f"wp_pt_{i}")
+                    ca, cb = st.columns([1, 2])
+                    al = ca.checkbox("アラートON", value=True, key=f"wp_al_{i}")
+                    rad = cb.number_input("通知距離 (m)", min_value=50, max_value=3000, value=300, step=50, key=f"wp_rad_{i}")
+                    vm = st.text_input("読み上げメモ", placeholder="例: 車線変更に注意。", key=f"wp_vm_{i}")
+                    wp_inputs.append((f"経由地{i}", pt, al, rad, vm))
+
+            if st.button("＋ 経由地をもう1つ増やす", use_container_width=True, key="btn_add_more_wp"):
+                st.session_state.extra_wp_count = max(2, st.session_state.extra_wp_count + 1)
+                st.rerun()
+
+        r_dest = st.text_input("目的地", placeholder="例: 東京都八王子市 八王子IC", key="add_dest")
+        r_memo = st.text_area("現場メモ・募集内容（必須）", placeholder="例：左折は縁石に注意。夜間が走りやすい。", key="add_memo")
+
+        with st.expander("⚙️ 季節・車種・タグ・時間帯（任意）", expanded=False):
+            r_season = st.selectbox("季節別", SEASONS[1:], index=0, key="add_season")
+            r_vehicles = st.multiselect("適合車種", ["大型トラック", "トレーラー", "中型"], default=["大型トラック"], key="add_vehicles")
+            r_tags = st.multiselect("道路特徴タグ", ["旋回余裕あり", "低架下なし", "全線2車線以上", "夜間推奨", "大型待機場所あり", "狭隘路回避", "冬期注意"], key="add_tags")
+            r_time = st.text_input("有効時間帯・天候条件", value="24時間OK（積雪時は注意）", key="add_time")
+
+        if st.button("検索一覧に反映する", type="primary", use_container_width=True, key="btn_submit_route"):
+            vehicles_final = r_vehicles if r_vehicles else ["大型トラック"]
+            if not r_title.strip() or not r_memo.strip():
+                st.error("ルート名と現場メモは必須です。")
+            else:
+                waypoints_list = []
+                for label, pt, al, rad, vm in wp_inputs:
+                    if pt.strip():
+                        waypoints_list.append({
+                            "name": label,
+                            "point": pt.strip(),
+                            "memo": label,
+                            "alert_enabled": bool(al),
+                            "radius_m": int(rad),
+                            "voice_memo": vm.strip() or f"{label}に接近しました。"
+                        })
+
+                status_code = "posted" if post_mode.startswith("投稿済み") else "wanted"
+                st.session_state.routes.append({
+                    "id": f"rt_{str(uuid.uuid4())[:6]}",
+                    "post_status": status_code,
+                    "region": r_region,
+                    "season": r_season,
+                    "title": r_title.strip(),
+                    "origin": r_orig.strip() if r_orig.strip() else "未指定",
+                    "destination": r_dest.strip() if r_dest.strip() else "未指定",
+                    "allowed_vehicles": vehicles_final,
+                    "tags": r_tags,
+                    "time_cond": r_time,
+                    "memo": r_memo.strip(),
+                    "waypoints": waypoints_list,
+                    "author_name": user["display_name"],
+                    "is_active": True,
+                    "moderation_status": "approved",
+                    "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
+                })
+                st.session_state.extra_wp_count = 0
+                st.session_state.selected_region = r_region
+                st.session_state.last_added_region = r_region
+                st.success(f"「{r_region}」に登録しました！")
 
         if st.session_state.last_added_region:
             if st.button(f"🔍 「{st.session_state.last_added_region}」の検索一覧で確認する", type="primary", use_container_width=True):
@@ -900,10 +945,10 @@ else:
         st.subheader("📱 スマホだけで完結する使い方")
         st.markdown("""
         ### 1. ルートの登録方法
-        * 「➕ ルート登録」で地域・ルート名・出発地・目的地・現場メモを入力して登録します。
+        * 「➕ ルート登録」の出発地と目的地の間に **経由地1〜4** を入力できます。4つすべて入力すると5つ目以降が自動で開き、「＋ 経由地をもう1つ増やす」で追加できます。
 
         ### 2. 接近音声案内（ジオフェンス）の使い方
-        * 経由地ピンが設定されたルートでは、カード内の **「🚦 走行モード開始」** からGPS監視と音声案内を利用できます。
+        * 「🔍 ルート検索」のカード内にある **「🚦 走行モード開始」** を押すと、音声再生の許可と画面スリープ防止（対応ブラウザ）を試行し、GPS連続監視が始まります。
         """)
 
     # ------------------------------------------
